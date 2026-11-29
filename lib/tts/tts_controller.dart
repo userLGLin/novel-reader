@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -58,14 +59,21 @@ class TtsController {
   bool _active = false;
   bool _paused = false;
   String? _lastTempPath;
+  double _speed = 1.0;
+  Timer? _sleepTimer;
+  Duration? _sleepRemaining;
   final Map<int, Uint8List> _prefetch = {};
 
   void Function(int index, int total)? onProgress;
   void Function()? onFinished;
   void Function(String error)? onError;
+  void Function(Duration? remaining)? onTimerTick;
+  void Function()? onTimerEnd;
 
   bool get isActive => _active;
   bool get isPaused => _paused;
+  double get speed => _speed;
+  Duration? get sleepRemaining => _sleepRemaining;
 
   TtsController() {
     _player.setAudioContext(AudioContext(
@@ -124,6 +132,9 @@ class TtsController {
         return;
       }
       await _player.play(source);
+      try {
+        await _player.setPlaybackRate(_speed);
+      } catch (_) {}
       final old = _lastTempPath;
       _lastTempPath = source.path;
       if (old != null) _deleteTemp(old);
@@ -140,6 +151,42 @@ class TtsController {
     _client!.synthesize(_segments[i].text).then((b) {
       if (_active) _prefetch[i] = b;
     }).catchError((_) {});
+  }
+
+  /// 播放速率（实时生效，区间 0.5–2.0）
+  Future<void> setSpeed(double s) async {
+    _speed = s.clamp(0.5, 2.0);
+    try {
+      await _player.setPlaybackRate(_speed);
+    } catch (_) {}
+  }
+
+  /// 定时停止：到点自动停止朗读
+  void startSleepTimer(Duration d) {
+    _sleepTimer?.cancel();
+    _sleepRemaining = d;
+    onTimerTick?.call(_sleepRemaining);
+    _sleepTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      final r = (_sleepRemaining ?? Duration.zero) - const Duration(seconds: 1);
+      if (r <= Duration.zero) {
+        _sleepTimer?.cancel();
+        _sleepTimer = null;
+        _sleepRemaining = null;
+        onTimerTick?.call(null);
+        stop();
+        onTimerEnd?.call();
+      } else {
+        _sleepRemaining = r;
+        onTimerTick?.call(r);
+      }
+    });
+  }
+
+  void cancelSleepTimer() {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _sleepRemaining = null;
+    onTimerTick?.call(null);
   }
 
   Future<void> pause() async {
@@ -171,6 +218,7 @@ class TtsController {
 
   Future<void> dispose() async {
     _active = false;
+    _sleepTimer?.cancel();
     final path = _lastTempPath;
     if (path != null) _deleteTemp(path);
     try {

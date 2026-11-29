@@ -35,6 +35,9 @@ class _ReaderPageState extends State<ReaderPage> {
   bool _loading = true;
   String? _error;
   TtsController? _tts;
+  double _ttsSpeed = 1.0;
+  bool _ttsPaused = false;
+  Duration? _ttsRemaining;
 
   /// 章节分页缓存键前缀（含书名，跨实例复用）
   String _pageKey(int chapter, double w, double h) =>
@@ -339,9 +342,13 @@ class _ReaderPageState extends State<ReaderPage> {
 
   Future<void> _toggleTts() async {
     if (_ttsActive) {
+      _tts?.cancelSleepTimer();
       await _tts?.stop();
       if (mounted) {
-        setState(() {});
+        setState(() {
+          _ttsPaused = false;
+          _ttsRemaining = null;
+        });
         _toast('已停止听书');
       }
       return;
@@ -374,7 +381,19 @@ class _ReaderPageState extends State<ReaderPage> {
           _toast(e);
         }
       }
-      ..onFinished = _onTtsChapterEnd;
+      ..onFinished = _onTtsChapterEnd
+      ..onTimerTick = (remaining) {
+        if (mounted) setState(() => _ttsRemaining = remaining);
+      }
+      ..onTimerEnd = () {
+        if (mounted) {
+          setState(() {
+            _ttsRemaining = null;
+            _ttsPaused = false;
+          });
+          _toast('定时结束，已停止朗读');
+        }
+      };
     final client = AliyunTts(
       appKey: _store.ttsAppKey,
       accessKeyId: _store.ttsAccessKeyId,
@@ -410,6 +429,114 @@ class _ReaderPageState extends State<ReaderPage> {
     });
     _saveProgress();
     await _startTtsFromCurrent();
+  }
+
+  /// 循环切换播放语速（实时生效）
+  Future<void> _cycleTtsSpeed() async {
+    const speeds = [0.75, 1.0, 1.25, 1.5, 2.0];
+    var i = speeds.indexOf(_ttsSpeed);
+    if (i < 0) i = 1;
+    final next = speeds[(i + 1) % speeds.length];
+    await _tts?.setSpeed(next);
+    if (mounted) setState(() => _ttsSpeed = next);
+  }
+
+  Future<void> _toggleTtsPause() async {
+    final t = _tts;
+    if (t == null || !t.isActive) return;
+    if (_ttsPaused) {
+      await t.resume();
+    } else {
+      await t.pause();
+    }
+    if (mounted) setState(() => _ttsPaused = !_ttsPaused);
+  }
+
+  /// 定时停止选择
+  void _showSleepTimerSheet() {
+    final theme = _theme;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: theme.panel,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final m in [15, 30, 45, 60])
+              ListTile(
+                leading: Icon(Icons.timer_outlined, color: theme.fg),
+                title: Text('$m 分钟后停止',
+                    style: TextStyle(color: theme.fg)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _tts?.startSleepTimer(Duration(minutes: m));
+                  _toast('$m 分钟后停止朗读');
+                },
+              ),
+            if (_ttsRemaining != null)
+              ListTile(
+                leading: Icon(Icons.timer_off_outlined, color: theme.fg),
+                title: Text('关闭定时', style: TextStyle(color: theme.fg)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _tts?.cancelSleepTimer();
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 听书浮条：语速 / 定时 / 暂停 / 停止
+  Widget _buildTtsBar(ReaderTheme theme) {
+    String two(int n) => n.toString().padLeft(2, '0');
+    final remaining = _ttsRemaining;
+    final speedLabel = ((_ttsSpeed * 100).round() / 100).toString();
+    return Positioned(
+      bottom: 28,
+      left: 0,
+      right: 0,
+      child: Center(
+        child: Material(
+          color: theme.panel,
+          elevation: 2,
+          borderRadius: BorderRadius.circular(24),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextButton(
+                  onPressed: _cycleTtsSpeed,
+                  child: Text('${speedLabel}×',
+                      style: TextStyle(color: theme.fg, fontSize: 13)),
+                ),
+                TextButton.icon(
+                  onPressed: _showSleepTimerSheet,
+                  icon: Icon(Icons.timer_outlined, size: 16, color: theme.fg),
+                  label: Text(
+                    remaining != null
+                        ? '${two(remaining.inMinutes)}:${two(remaining.inSeconds % 60)}'
+                        : '定时',
+                    style: TextStyle(color: theme.fg, fontSize: 13),
+                  ),
+                ),
+                IconButton(
+                  icon: Icon(_ttsPaused ? Icons.play_arrow : Icons.pause,
+                      size: 20, color: theme.fg),
+                  onPressed: _toggleTtsPause,
+                ),
+                IconButton(
+                  icon: Icon(Icons.close, size: 20, color: theme.fg),
+                  onPressed: _toggleTts,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -533,6 +660,8 @@ class _ReaderPageState extends State<ReaderPage> {
                               ],
                             ),
                           ),
+                          if ((_tts?.isActive ?? false) || _ttsRemaining != null)
+                            _buildTtsBar(theme),
                           if (_menuVisible) _buildTopBar(theme),
                           if (_menuVisible) _buildBottomPanel(theme),
                         ],
