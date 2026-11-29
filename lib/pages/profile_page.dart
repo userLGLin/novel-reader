@@ -33,6 +33,8 @@ class _ProfilePageState extends State<ProfilePage> {
       TextEditingController(text: '${_store.ttsVolume}');
   bool _secretVisible = false;
   bool _testing = false;
+  bool _readingExpanded = false;
+  bool _ttsExpanded = false;
   AudioPlayer? _testPlayer;
 
   @override
@@ -129,6 +131,26 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
+  Widget _sectionHeader(String title, bool expanded, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          children: [
+            Text(title,
+                style: const TextStyle(
+                    fontSize: 14, fontWeight: FontWeight.w600)),
+            const Spacer(),
+            Icon(expanded ? Icons.expand_less : Icons.expand_more,
+                size: 20, color: Colors.grey),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = readerThemes[_store.themeIndex];
@@ -141,9 +163,10 @@ class _ProfilePageState extends State<ProfilePage> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const Text('阅读设置',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 10),
+          _sectionHeader('阅读设置', _readingExpanded,
+              () => setState(() => _readingExpanded = !_readingExpanded)),
+          if (_readingExpanded) ...[
+            const SizedBox(height: 10),
           Container(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
             decoration: BoxDecoration(
@@ -226,10 +249,12 @@ class _ProfilePageState extends State<ProfilePage> {
               ],
             ),
           ),
+          ],
           const SizedBox(height: 20),
-          const Text('听书引擎（阿里云）',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 10),
+          _sectionHeader('听书引擎（阿里云）', _ttsExpanded,
+              () => setState(() => _ttsExpanded = !_ttsExpanded)),
+          if (_ttsExpanded) ...[
+            const SizedBox(height: 10),
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
@@ -285,6 +310,7 @@ class _ProfilePageState extends State<ProfilePage> {
               ],
             ),
           ),
+          ],
           const SizedBox(height: 20),
           const Text('关于',
               style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
