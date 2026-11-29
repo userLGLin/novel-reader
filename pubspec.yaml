@@ -13,6 +13,8 @@ dependencies:
   shared_preferences: ^2.2.0
   path_provider: ^2.1.0
   fast_gbk: ^1.0.0
+  http: ^1.2.0
+  html: ^0.15.4
 
 dev_dependencies:
   flutter_test:

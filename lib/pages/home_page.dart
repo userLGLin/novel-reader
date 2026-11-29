@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
-import 'book_source_page.dart';
 import 'bookshelf_page.dart';
 import 'discover_page.dart';
 import 'profile_page.dart';
+import 'source_page.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -18,7 +18,7 @@ class _HomePageState extends State<HomePage> {
   static const _pages = [
     BookshelfPage(),
     DiscoverPage(),
-    BookSourcePage(),
+    SourcePage(),
     ProfilePage(),
   ];
 

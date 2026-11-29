@@ -101,6 +101,56 @@ class Store {
     return book;
   }
 
+  /// 书源下载入库：chapters 为 (章节标题, 正文) 列表，直接生成带章节表的书
+  Future<Book> addSourceBook({
+    required String title,
+    String? author,
+    required List<(String, String)> chapters,
+  }) async {
+    final sb = StringBuffer();
+    final titles = <String>[];
+    final starts = <int>[];
+    for (final (chapterTitle, body) in chapters) {
+      titles.add(chapterTitle);
+      starts.add(sb.length);
+      sb.write(chapterTitle);
+      sb.write('\n\n');
+      for (final line in body.split('\n')) {
+        final l = line.trim();
+        if (l.isEmpty) continue;
+        sb.write('　　');
+        sb.write(l);
+        sb.write('\n');
+      }
+      sb.write('\n');
+    }
+    final text = sb.toString();
+    if (text.trim().isEmpty) throw Exception('下载内容为空');
+    final id = DateTime.now().millisecondsSinceEpoch.toString();
+    if (kIsWeb) {
+      await _prefs.setString('text_$id', text);
+    } else {
+      final dir = await _booksDir();
+      await File('${dir.path}/$id.txt').writeAsString(text, flush: true);
+    }
+    _textCache[id] = text;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final book = Book(
+      id: id,
+      title: title.isEmpty ? '未命名' : title,
+      author: (author == null || author.isEmpty) ? null : author,
+      chapterTitles: titles,
+      chapterStarts: starts,
+      addedAt: now,
+      lastReadAt: now,
+      totalChars: text.length,
+    );
+    books.add(book);
+    await _saveBooks();
+    revision.value++;
+    return book;
+  }
+
   /// 取章节表：优先用导入时存好的，没有（老数据）就现算并回写
   List<Chapter> chaptersFor(Book book, String text) {
     final titles = book.chapterTitles;
