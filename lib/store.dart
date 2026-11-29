@@ -26,10 +26,25 @@ class Store {
   double fontSize = 18;
   int themeIndex = 0;
 
+  // 听书引擎（阿里云 TTS）
+  String ttsAppKey = '';
+  String ttsAccessKeyId = '';
+  String ttsAccessKeySecret = '';
+  String ttsVoice = 'xiaoyun';
+
+  bool get ttsConfigured =>
+      ttsAppKey.isNotEmpty &&
+      ttsAccessKeyId.isNotEmpty &&
+      ttsAccessKeySecret.isNotEmpty;
+
   Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();
     fontSize = (_prefs.getDouble('fontSize') ?? 18).clamp(12, 32);
     themeIndex = (_prefs.getInt('themeIndex') ?? 0).clamp(0, 3);
+    ttsAppKey = _prefs.getString('ttsAppKey') ?? '';
+    ttsAccessKeyId = _prefs.getString('ttsAccessKeyId') ?? '';
+    ttsAccessKeySecret = _prefs.getString('ttsAccessKeySecret') ?? '';
+    ttsVoice = _prefs.getString('ttsVoice') ?? 'xiaoyun';
     final raw = _prefs.getString('books');
     if (raw != null) {
       try {
@@ -69,6 +84,22 @@ class Store {
   Future<void> setThemeIndex(int i) async {
     themeIndex = i.clamp(0, 3);
     await _prefs.setInt('themeIndex', themeIndex);
+  }
+
+  Future<void> setTtsSettings({
+    required String appKey,
+    required String accessKeyId,
+    required String accessKeySecret,
+    required String voice,
+  }) async {
+    ttsAppKey = appKey.trim();
+    ttsAccessKeyId = accessKeyId.trim();
+    ttsAccessKeySecret = accessKeySecret.trim();
+    ttsVoice = voice.trim().isEmpty ? 'xiaoyun' : voice.trim();
+    await _prefs.setString('ttsAppKey', ttsAppKey);
+    await _prefs.setString('ttsAccessKeyId', ttsAccessKeyId);
+    await _prefs.setString('ttsAccessKeySecret', ttsAccessKeySecret);
+    await _prefs.setString('ttsVoice', ttsVoice);
   }
 
   Future<Directory> _booksDir() async {

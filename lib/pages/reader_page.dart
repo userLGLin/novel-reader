@@ -5,6 +5,8 @@ import '../models.dart';
 import '../pagination.dart';
 import '../store.dart';
 import '../themes.dart';
+import '../tts/aliyun_tts.dart';
+import '../tts/tts_controller.dart';
 
 class ReaderPage extends StatefulWidget {
   final Book book;
@@ -32,6 +34,7 @@ class _ReaderPageState extends State<ReaderPage> {
   bool _menuVisible = false;
   bool _loading = true;
   String? _error;
+  TtsController? _tts;
 
   /// 章节分页缓存键前缀（含书名，跨实例复用）
   String _pageKey(int chapter, double w, double h) =>
@@ -326,8 +329,84 @@ class _ReaderPageState extends State<ReaderPage> {
 
   @override
   void dispose() {
+    _prefetcher = null;
+    _tts?.dispose();
     _controller.dispose();
     super.dispose();
+  }
+
+  bool get _ttsActive => _tts?.isActive ?? false;
+
+  Future<void> _toggleTts() async {
+    if (_ttsActive) {
+      await _tts?.stop();
+      if (mounted) {
+        setState(() {});
+        _toast('已停止听书');
+      }
+      return;
+    }
+    if (!_store.ttsConfigured) {
+      _toast('请先在"我的 → 听书引擎"配置阿里云参数');
+      return;
+    }
+    if (_chapterUnavailable) {
+      _toast('本章还在加载中，请稍候');
+      return;
+    }
+    await _startTtsFromCurrent();
+  }
+
+  Future<void> _startTtsFromCurrent() async {
+    final (content, contentStart) = _chapterContent(_chapterIndex);
+    final segments = buildTtsSegments(content);
+    if (segments.isEmpty) {
+      _toast('本章没有可朗读的内容');
+      return;
+    }
+    final from = (_offset - contentStart).clamp(0, content.length);
+    var index = segments.indexWhere((s) => s.end > from);
+    if (index < 0) index = segments.length - 1;
+    _tts ??= TtsController()
+      ..onError = (e) {
+        if (mounted) {
+          setState(() {});
+          _toast(e);
+        }
+      }
+      ..onFinished = _onTtsChapterEnd;
+    final client = AliyunTts(
+      appKey: _store.ttsAppKey,
+      accessKeyId: _store.ttsAccessKeyId,
+      accessKeySecret: _store.ttsAccessKeySecret,
+      voice: _store.ttsVoice,
+    );
+    await _tts!.start(client, segments, fromIndex: index);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _onTtsChapterEnd() async {
+    if (!mounted) return;
+    if (_chapterIndex >= _chapters.length - 1) {
+      setState(() {});
+      _toast('已经是最后一章');
+      return;
+    }
+    final next = _chapterIndex + 1;
+    await _store.ensureChapter(widget.book, next);
+    if (!mounted) return;
+    final text = await _store.loadText(widget.book);
+    final chapters = _store.chaptersFor(widget.book, text);
+    if (!mounted) return;
+    setState(() {
+      _text = text;
+      _chapters = chapters;
+      _chapterIndex = next;
+      _offset = 0;
+      _cacheKey = '';
+    });
+    _saveProgress();
+    await _startTtsFromCurrent();
   }
 
   @override
@@ -592,6 +671,18 @@ class _ReaderPageState extends State<ReaderPage> {
                           color: theme.fg, size: 22),
                       tooltip: '增大字号',
                       onPressed: () => _changeFontSize(2),
+                    ),
+                    IconButton(
+                      icon: Icon(
+                          _ttsActive
+                              ? Icons.headset
+                              : Icons.headset_outlined,
+                          color: _ttsActive
+                              ? const Color(0xFFE53935)
+                              : theme.fg,
+                          size: 22),
+                      tooltip: '听书',
+                      onPressed: _toggleTts,
                     ),
                     const Spacer(),
                     for (var i = 0; i < readerThemes.length; i++)

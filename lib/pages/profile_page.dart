@@ -1,7 +1,10 @@
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 
+import '../import_action.dart';
 import '../store.dart';
 import '../themes.dart';
+import '../tts/aliyun_tts.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
@@ -12,6 +15,88 @@ class ProfilePage extends StatefulWidget {
 
 class _ProfilePageState extends State<ProfilePage> {
   final _store = Store.instance;
+
+  late final TextEditingController _ttsAppKey =
+      TextEditingController(text: _store.ttsAppKey);
+  late final TextEditingController _ttsAk =
+      TextEditingController(text: _store.ttsAccessKeyId);
+  late final TextEditingController _ttsSk =
+      TextEditingController(text: _store.ttsAccessKeySecret);
+  late final TextEditingController _ttsVoice =
+      TextEditingController(text: _store.ttsVoice);
+  bool _secretVisible = false;
+  bool _testing = false;
+  AudioPlayer? _testPlayer;
+
+  @override
+  void dispose() {
+    _ttsAppKey.dispose();
+    _ttsAk.dispose();
+    _ttsSk.dispose();
+    _ttsVoice.dispose();
+    _testPlayer?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _saveTts() async {
+    await _store.setTtsSettings(
+      appKey: _ttsAppKey.text,
+      accessKeyId: _ttsAk.text,
+      accessKeySecret: _ttsSk.text,
+      voice: _ttsVoice.text,
+    );
+  }
+
+  Future<void> _testTts() async {
+    await _saveTts();
+    if (!_store.ttsConfigured) {
+      if (mounted) showToast(context, '请先填写 AppKey / AccessKeyId / AccessKeySecret');
+      return;
+    }
+    setState(() => _testing = true);
+    try {
+      final client = AliyunTts(
+        appKey: _store.ttsAppKey,
+        accessKeyId: _store.ttsAccessKeyId,
+        accessKeySecret: _store.ttsAccessKeySecret,
+        voice: _store.ttsVoice,
+      );
+      final bytes = await client.synthesize('你好，这是一段听书测试。');
+      _testPlayer ??= AudioPlayer();
+      await _testPlayer!.stop();
+      await _testPlayer!.play(BytesSource(bytes));
+      if (mounted) showToast(context, '合成成功，正在播放测试语音');
+    } catch (e) {
+      if (mounted) {
+        showToast(context, e.toString().replaceFirst('Exception: ', ''));
+      }
+    } finally {
+      if (mounted) setState(() => _testing = false);
+    }
+  }
+
+  Widget _ttsField(String label, TextEditingController c,
+      {bool secret = false}) {
+    return TextField(
+      controller: c,
+      obscureText: secret && !_secretVisible,
+      style: const TextStyle(fontSize: 13),
+      decoration: InputDecoration(
+        labelText: label,
+        isDense: true,
+        suffixIcon: secret
+            ? IconButton(
+                icon: Icon(
+                    _secretVisible ? Icons.visibility_off : Icons.visibility,
+                    size: 18),
+                onPressed: () =>
+                    setState(() => _secretVisible = !_secretVisible),
+              )
+            : null,
+        border: const OutlineInputBorder(),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -107,6 +192,55 @@ class _ProfilePageState extends State<ProfilePage> {
                     ),
                   ),
                 ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+          const Text('听书引擎（阿里云）',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF7F7F7),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _ttsField('AppKey', _ttsAppKey),
+                const SizedBox(height: 10),
+                _ttsField('AccessKeyId', _ttsAk),
+                const SizedBox(height: 10),
+                _ttsField('AccessKeySecret', _ttsSk, secret: true),
+                const SizedBox(height: 10),
+                _ttsField('音色（如 xiaoyun / xiaofeng / sitian）', _ttsVoice),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () async {
+                          await _saveTts();
+                          if (mounted) showToast(context, '已保存');
+                        },
+                        child: const Text('保存'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: _testing ? null : _testTts,
+                        child: Text(_testing ? '测试中…' : '保存并试听'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                    '参数仅保存在本机；需在阿里云开通"智能语音交互"服务。阅读页点耳机图标开始听书，从当前页朗读，一章读完自动接下一章。',
+                    style: TextStyle(
+                        fontSize: 11, color: Colors.grey, height: 1.5)),
               ],
             ),
           ),

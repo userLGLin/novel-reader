@@ -5,6 +5,7 @@ import 'package:fast_gbk/fast_gbk.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:novel_reader/models.dart';
 import 'package:novel_reader/pagination.dart';
+import 'package:novel_reader/tts/tts_controller.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -145,6 +146,37 @@ void main() {
         expect(p.pages[i].start, full[i].start);
         expect(p.pages[i].end, full[i].end);
       }
+    });
+  });
+
+  group('buildTtsSegments', () {
+    test('按句切分且不超长', () {
+      const text = '第一句话。第二句话！第三句话？最后一段没有标点';
+      final segs = buildTtsSegments(text);
+      expect(segs.length, 4);
+      expect(segs.first.text, '第一句话。');
+      expect(segs.last.text, '最后一段没有标点');
+      for (final s in segs) {
+        expect(s.end - s.start, lessThanOrEqualTo(241));
+      }
+    });
+
+    test('长段落强制切分为不超过 240 字', () {
+      final text = '很长的句子' * 100; // 500 字，无标点
+      final segs = buildTtsSegments(text);
+      expect(segs.length, greaterThanOrEqualTo(3));
+      for (final s in segs) {
+        expect(s.end - s.start, lessThanOrEqualTo(240));
+      }
+      expect(segs.first.start, 0);
+      expect(segs.last.end, text.length);
+    });
+
+    test('空白段落被跳过', () {
+      const text = '第一句。\n\n   \n第二句。';
+      final segs = buildTtsSegments(text);
+      expect(segs.length, 2);
+      expect(segs[1].text, '第二句。');
     });
   });
 }
