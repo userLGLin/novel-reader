@@ -279,7 +279,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                    '参数仅保存在本机；需在阿里云开通"智能语音交互"服务。阅读页点耳机图标开始听书，从当前页朗读，一章读完自动接下一章。',
+                    '参数仅保存在本机；需在阿里云开通"智能语音交互"服务。阅读页点耳机图标开始听书，从当前页朗读，当前句高亮、自动翻页，一章读完自动接下一章；熄屏或切到其他应用会继续播放，手动停止或倒计时结束才停。',
                     style: TextStyle(
                         fontSize: 11, color: Colors.grey, height: 1.5)),
               ],

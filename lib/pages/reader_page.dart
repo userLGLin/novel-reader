@@ -35,6 +35,8 @@ class _ReaderPageState extends State<ReaderPage> {
   bool _loading = true;
   String? _error;
   TtsController? _tts;
+  List<TtsSegment> _ttsSegments = const [];
+  int _ttsSeg = 0;
   double _ttsSpeed = 1.0;
   bool _ttsPaused = false;
   Duration? _ttsRemaining;
@@ -374,6 +376,8 @@ class _ReaderPageState extends State<ReaderPage> {
     final from = (_offset - contentStart).clamp(0, content.length);
     var index = segments.indexWhere((s) => s.end > from);
     if (index < 0) index = segments.length - 1;
+    _ttsSegments = segments;
+    _ttsSeg = index;
     _tts ??= TtsController()
       ..onError = (e) {
         if (mounted) {
@@ -382,6 +386,11 @@ class _ReaderPageState extends State<ReaderPage> {
         }
       }
       ..onFinished = _onTtsChapterEnd
+      ..onProgress = (i, total) {
+        if (!mounted) return;
+        setState(() => _ttsSeg = i);
+        _ensurePageFollowsTts();
+      }
       ..onTimerTick = (remaining) {
         if (mounted) setState(() => _ttsRemaining = remaining);
       }
@@ -429,6 +438,22 @@ class _ReaderPageState extends State<ReaderPage> {
     });
     _saveProgress();
     await _startTtsFromCurrent();
+  }
+
+  /// 朗读游标移出当前页时自动翻页跟随
+  void _ensurePageFollowsTts() {
+    if (!_ttsActive || _ttsSeg >= _ttsSegments.length) return;
+    if (_chapterUnavailable) return;
+    final seg = _ttsSegments[_ttsSeg];
+    var idx = _pages.indexWhere((p) => seg.start < p.end);
+    if (idx < 0) idx = _pages.length - 1;
+    if (idx != _currentPage) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _controller.hasClients) {
+          _controller.jumpToPage(idx);
+        }
+      });
+    }
   }
 
   /// 循环切换播放语速（实时生效）
@@ -607,6 +632,19 @@ class _ReaderPageState extends State<ReaderPage> {
                                     _chapter.start +
                                         _contentStartInChapter +
                                         p.end);
+                                int? hStart;
+                                int? hEnd;
+                                if (_ttsActive &&
+                                    _ttsSeg < _ttsSegments.length) {
+                                  final seg = _ttsSegments[_ttsSeg];
+                                  if (seg.end > p.start && seg.start < p.end) {
+                                    hStart =
+                                        seg.start > p.start ? seg.start - p.start : 0;
+                                    hEnd = seg.end < p.end
+                                        ? seg.end - p.start
+                                        : p.end - p.start;
+                                  }
+                                }
                                 return Padding(
                                   padding: const EdgeInsets.only(
                                       left: hPad,
@@ -620,6 +658,10 @@ class _ReaderPageState extends State<ReaderPage> {
                                         style: readerTextStyle(
                                             _store.fontSize),
                                         color: theme.fg,
+                                        highlightStart: hStart,
+                                        highlightEnd: hEnd,
+                                        highlightColor:
+                                            theme.fg.withValues(alpha: 0.10),
                                       ),
                                     ),
                                   ),

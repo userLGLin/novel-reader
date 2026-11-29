@@ -20,14 +20,22 @@ class PageSlice {
 
 /// 直接用 TextPainter 绘制一页正文：与分页测量使用完全相同的参数，
 /// 避免 Text 组件继承环境样式（字距/缩放）导致断行不一致、末行被裁。
+/// 支持朗读高亮：highlightStart/End 相对本页文本。
 class PageTextPainter extends CustomPainter {
   final String text;
   final TextStyle style;
   final Color color;
+  int? highlightStart;
+  int? highlightEnd;
+  Color? highlightColor;
+
   PageTextPainter({
     required this.text,
     required this.style,
     required this.color,
+    this.highlightStart,
+    this.highlightEnd,
+    this.highlightColor,
   });
 
   @override
@@ -37,6 +45,26 @@ class PageTextPainter extends CustomPainter {
       textDirection: TextDirection.ltr,
       locale: const Locale('zh'),
     )..layout(maxWidth: size.width);
+    final hs = highlightStart;
+    final he = highlightEnd;
+    if (hs != null &&
+        he != null &&
+        he > hs &&
+        highlightColor != null) {
+      final boxes = tp.getBoxesForSelection(
+          TextSelection(baseOffset: hs, extentOffset: he));
+      final paint = Paint()..color = highlightColor!;
+      for (final box in boxes) {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(box.left, box.top, box.right - box.left,
+                box.bottom - box.top),
+            const Radius.circular(3),
+          ),
+          paint,
+        );
+      }
+    }
     tp.paint(canvas, Offset.zero);
     tp.dispose();
   }
@@ -45,7 +73,10 @@ class PageTextPainter extends CustomPainter {
   bool shouldRepaint(PageTextPainter oldDelegate) =>
       oldDelegate.text != text ||
       oldDelegate.style != style ||
-      oldDelegate.color != color;
+      oldDelegate.color != color ||
+      oldDelegate.highlightStart != highlightStart ||
+      oldDelegate.highlightEnd != highlightEnd ||
+      oldDelegate.highlightColor != highlightColor;
 }
 
 /// 可增量推进的分页器：一次只算 maxPages 页，供"后台分帧预热"使用。
