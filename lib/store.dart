@@ -138,9 +138,9 @@ class Store {
       title: title.isEmpty ? '未命名' : title,
       author: (author == null || author.isEmpty) ? null : author,
       chapterTitles: [for (final c in chapters) c.title],
-      chapterStarts: List.filled(chapters.length, -1),
+      chapterStarts: List<int>.filled(chapters.length, -1, growable: true),
       chapterUrls: [for (final c in chapters) c.url],
-      chapterLengths: List.filled(chapters.length, 0),
+      chapterLengths: List<int>.filled(chapters.length, 0, growable: true),
       addedAt: now,
       lastReadAt: now,
     );
@@ -325,10 +325,10 @@ class Store {
       await _saveBooks();
       revision.value++;
     }
+    // 重建任务队列：包含新章节，也会重跑此前下载失败的章节
     final old = _jobs.remove(book.id);
     old?.cancelled = true;
     _ensureJob(book);
-    resumeDownload(book);
     return fresh.length;
   }
 
