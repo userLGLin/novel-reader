@@ -4,6 +4,7 @@ import '../import_action.dart';
 import '../source/yuedusk_source.dart';
 import '../store.dart';
 import 'bookshelf_page.dart';
+import 'reader_page.dart';
 
 class SourcePage extends StatefulWidget {
   const SourcePage({super.key});
@@ -17,6 +18,9 @@ class _SourcePageState extends State<SourcePage> {
   final _adapter = BookSourceAdapter();
   List<SourceBookItem>? _results;
   bool _searching = false;
+
+  /// 加入书架后先等这么多章缓存好再进入阅读
+  static const _initialCache = 5;
 
   @override
   void dispose() {
@@ -85,7 +89,9 @@ class _SourcePageState extends State<SourcePage> {
         content: Text(
             '作者：${author.isEmpty ? '未知' : author}\n'
             '共 ${chapters.length} 章\n\n'
-            '加入书架会下载全书正文并保存到本机，之后可离线阅读。',
+            '加入书架后先缓存前 $_initialCache 章（几秒钟），'
+            '即可开始阅读；其余章节在后台自动下载，'
+            '全部完成后可完全离线阅读。',
             style: const TextStyle(height: 1.6)),
         actions: [
           TextButton(
@@ -93,92 +99,47 @@ class _SourcePageState extends State<SourcePage> {
               child: const Text('取消')),
           FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: Text('加入书架（${chapters.length} 章）')),
+              child: const Text('加入书架')),
         ],
       ),
     );
-    if (ok == true) _download(item, author, chapters);
-  }
-
-  Future<void> _download(
-      SourceBookItem item, String author, List<SourceChapter> chapters) async {
-    var cancel = false;
-    final progress = ValueNotifier<(int, int, int)>((0, chapters.length, 0));
-    final buffer = <(String, String, String)>[];
+    if (ok != true || !mounted) return;
 
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (_) => AlertDialog(
-        title: Text('正在下载《${item.title}》',
-            maxLines: 1, overflow: TextOverflow.ellipsis),
-        content: ValueListenableBuilder<(int, int, int)>(
-          valueListenable: progress,
-          builder: (_, v, __) {
-            final (done, total, failed) = v;
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                LinearProgressIndicator(
-                    value: total > 0 ? done / total : null),
-                const SizedBox(height: 12),
-                Text('第 $done / $total 章'
-                    '${failed > 0 ? '（跳过 $failed 章）' : ''}'),
-              ],
-            );
-          },
+        content: Row(
+          children: [
+            const SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2.5)),
+            const SizedBox(width: 16),
+            Expanded(child: Text('正在缓存前 $_initialCache 章…')),
+          ],
         ),
-        actions: [
-          TextButton(
-              onPressed: () => cancel = true, child: const Text('取消')),
-        ],
       ),
     );
-
-    var failed = 0;
-    for (var i = 0; i < chapters.length; i++) {
-      if (cancel) break;
-      final ch = chapters[i];
-      try {
-        final content = await _adapter.chapterContent(ch.url);
-        if (content.trim().isEmpty) throw Exception('空内容');
-        buffer.add((
-          ch.title.isEmpty ? '第 ${i + 1} 章' : ch.title,
-          ch.url,
-          content
-        ));
-      } catch (_) {
-        failed++;
-      }
-      progress.value = (i + 1, chapters.length, failed);
-      await Future.delayed(const Duration(milliseconds: 120));
-    }
-
-    if (!mounted) return;
-    Navigator.pop(context);
-    if (cancel) {
-      showToast(context, '已取消下载');
-      return;
-    }
-    if (buffer.isEmpty) {
-      showToast(context, '下载失败：没有获取到任何章节');
-      return;
-    }
     try {
-      await Store.instance.addSourceBook(
-          title: item.title,
-          author: author,
-          sourceBookId: item.bookId,
-          chapters: buffer);
-      if (mounted) {
-        showToast(
-            context,
-            '已加入书架《${item.title}》'
-            '（成功 ${buffer.length} 章${failed > 0 ? '，跳过 $failed 章' : ''}）');
-      }
+      final book = await Store.instance.addSourceBook(
+        title: item.title,
+        author: author,
+        sourceBookId: item.bookId,
+        chapters: chapters,
+      );
+      await Store.instance.waitCached(book, _initialCache);
+      if (!mounted) return;
+      Navigator.pop(context);
+      showToast(context, '已加入书架，其余章节后台缓存中');
+      Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => ReaderPage(book: book)),
+      );
     } catch (e) {
-      if (mounted) showToast(context, '保存失败：$e');
+      if (mounted) {
+        Navigator.pop(context);
+        showToast(context, '加入书架失败：$e');
+      }
     }
   }
 
@@ -248,7 +209,7 @@ class _SourcePageState extends State<SourcePage> {
             Text('搜索网络书源',
                 style: TextStyle(fontSize: 15, color: Colors.grey)),
             SizedBox(height: 6),
-            Text('找到的书可整本下载后离线阅读',
+            Text('加入书架秒进阅读，后台自动缓存全书',
                 style: TextStyle(fontSize: 12, color: Colors.grey)),
           ],
         ),

@@ -28,6 +28,7 @@ class _ReaderPageState extends State<ReaderPage> {
   int _currentPage = 0;
   String _cacheKey = '';
   int? _pendingJump;
+  int? _downloadingChapter;
   bool _menuVisible = false;
   bool _loading = true;
   String? _error;
@@ -54,6 +55,7 @@ class _ReaderPageState extends State<ReaderPage> {
       _chapters = chapters;
       _chapterIndex = widget.book.chapterIndex.clamp(0, chapters.length - 1);
       _offset = widget.book.charOffset;
+      _store.resumeDownload(widget.book);
       setState(() => _loading = false);
     } catch (e) {
       setState(() {
@@ -65,10 +67,33 @@ class _ReaderPageState extends State<ReaderPage> {
 
   Chapter get _chapter => _chapters[_chapterIndex];
   ReaderTheme get _theme => readerThemes[_store.themeIndex];
+  bool get _chapterMissing => _chapter.start < 0;
+  bool get _chapterUnavailable =>
+      _chapterMissing || _chapter.end > _text.length;
+
+  /// 后台下载推进后，把内存里的正文与章节表同步到最新
+  bool _reloading = false;
+  Future<void> _reloadFromStore() async {
+    if (_reloading) return;
+    _reloading = true;
+    try {
+      final text = await _store.loadText(widget.book);
+      final chapters = _store.chaptersFor(widget.book, text);
+      if (!mounted) return;
+      setState(() {
+        _text = text;
+        _chapters = chapters;
+        _cacheKey = '';
+      });
+    } finally {
+      _reloading = false;
+    }
+  }
 
   /// 取出某章的正文（剥掉与页眉重复的首行标题），返回 [正文, 章内起始偏移]
   (String, int) _chapterContent(int index) {
     final ch = _chapters[index];
+    if (ch.start < 0) return ('', 0);
     var content = _text.substring(ch.start, ch.end);
     var contentStart = 0;
     final nl = content.indexOf('\n');
@@ -79,11 +104,39 @@ class _ReaderPageState extends State<ReaderPage> {
     return (content, contentStart);
   }
 
+  /// 章节还没缓存：触发插队下载，完成后热刷新
+  Future<void> _requestDownload(int index) async {
+    if (_downloadingChapter == index) return;
+    _downloadingChapter = index;
+    final ok = await _store.ensureChapter(widget.book, index);
+    _downloadingChapter = null;
+    if (!mounted || !ok) return;
+    final text = await _store.loadText(widget.book);
+    final chapters = _store.chaptersFor(widget.book, text);
+    setState(() {
+      _text = text;
+      _chapters = chapters;
+      _cacheKey = '';
+    });
+  }
+
   /// 尺寸/字号/章节变化时重新分页，并定位到 _offset 所在页
   void _ensurePages(double w, double h) {
     final key = '$_chapterIndex|$w|$h|${_store.fontSize}';
     if (key == _cacheKey) return;
     _cacheKey = key;
+    if (_chapterUnavailable) {
+      _pages = const [PageSlice(0, 0)];
+      _contentStartInChapter = 0;
+      _pendingJump = 0;
+      _currentPage = 0;
+      if (_chapterMissing) {
+        _requestDownload(_chapterIndex);
+      } else {
+        _reloadFromStore(); // 已下载但内存正文是旧版本
+      }
+      return;
+    }
     final (content, contentStart) = _chapterContent(_chapterIndex);
     _contentStartInChapter = contentStart;
     final cached = PageCache.get(_pageKey(_chapterIndex, w, h));
@@ -106,6 +159,11 @@ class _ReaderPageState extends State<ReaderPage> {
   void _schedulePrefetch(double w, double h) {
     final next = _chapterIndex + 1;
     if (next >= _chapters.length) return;
+    if (_chapters[next].start < 0) {
+      // 内容还没下载：提前让后台任务插队缓存
+      _store.ensureChapter(widget.book, next);
+      return;
+    }
     final key = _pageKey(next, w, h);
     if (PageCache.get(key) != null) return;
     if (_prefetchRunning && _prefetchKey == key) return;
@@ -179,7 +237,8 @@ class _ReaderPageState extends State<ReaderPage> {
       widget.book,
       chapterIndex: _chapterIndex,
       charOffset: _offset,
-      absOffset: _chapter.start + _offset,
+      absOffset: widget.book.charsBefore(_chapterIndex) +
+          (_chapterUnavailable ? 0 : _offset),
       chapterTitle: _chapter.title,
     );
   }
@@ -309,9 +368,25 @@ class _ReaderPageState extends State<ReaderPage> {
                             onTapUp: (d) => _onTapUp(d, c.maxWidth),
                             child: PageView.builder(
                               controller: _controller,
-                              itemCount: _pages.length + 1,
+                              itemCount: _chapterUnavailable ? 1 : _pages.length + 1,
                               onPageChanged: _onPageChanged,
                               itemBuilder: (context, idx) {
+                                if (_chapterUnavailable) {
+                                  return Center(
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        CircularProgressIndicator(
+                                            color: theme.sub),
+                                        const SizedBox(height: 16),
+                                        Text('正在下载本章…',
+                                            style: TextStyle(
+                                                fontSize: 13,
+                                                color: theme.sub)),
+                                      ],
+                                    ),
+                                  );
+                                }
                                 if (idx >= _pages.length) {
                                   return _buildEndCard(theme);
                                 }

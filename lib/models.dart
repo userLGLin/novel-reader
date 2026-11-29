@@ -14,6 +14,7 @@ class Book {
   List<int>? chapterStarts;
   String? sourceBookId; // 书源里的书 ID（用于检查更新）
   List<String>? chapterUrls; // 与章节表平行的章节 URL
+  List<int>? chapterLengths; // 与章节表平行的正文字数（0=未下载）
   int lastReadAt;
   int chapterIndex; // 上次读到的章节
   int charOffset; // 章节内字符偏移
@@ -31,14 +32,48 @@ class Book {
     this.chapterStarts,
     this.sourceBookId,
     this.chapterUrls,
+    this.chapterLengths,
     this.chapterIndex = 0,
     this.charOffset = 0,
     this.absOffset = 0,
     this.totalChars = 0,
   });
 
-  double get progress =>
-      totalChars <= 0 ? 0 : (absOffset / totalChars).clamp(0.0, 1.0);
+  double get progress {
+    final total = chapterTitles?.length ?? 0;
+    if (total == 0) return 0;
+    final idx = chapterIndex.clamp(0, total - 1);
+    var frac = 0.0;
+    final lengths = chapterLengths;
+    final len = (lengths != null && idx < lengths.length) ? lengths[idx] : 0;
+    if (len > 0) frac = (charOffset / len).clamp(0.0, 1.0);
+    return ((idx + frac) / total).clamp(0.0, 1.0);
+  }
+
+  /// 已缓存章数（书源渐进下载用）
+  int get cachedCount {
+    final starts = chapterStarts;
+    if (starts == null) return 0;
+    var n = 0;
+    for (final s in starts) {
+      if (s >= 0) n++;
+    }
+    return n;
+  }
+
+  bool get isFullyCached =>
+      chapterTitles == null || cachedCount >= (chapterTitles?.length ?? 0);
+
+  /// 第 index 章之前的累计字数（稀疏下载时缺失章节按 0 计）
+  int charsBefore(int index) {
+    final lengths = chapterLengths;
+    if (lengths == null) return 0;
+    var s = 0;
+    for (var i = 0; i < index && i < lengths.length; i++) {
+      s += lengths[i];
+    }
+    return s;
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -49,6 +84,7 @@ class Book {
         'chapterStarts': chapterStarts,
         'sourceBookId': sourceBookId,
         'chapterUrls': chapterUrls,
+        'chapterLengths': chapterLengths,
         'addedAt': addedAt,
         'lastReadAt': lastReadAt,
         'chapterIndex': chapterIndex,
@@ -66,6 +102,7 @@ class Book {
         chapterStarts: (j['chapterStarts'] as List?)?.cast<int>(),
         sourceBookId: j['sourceBookId'] as String?,
         chapterUrls: (j['chapterUrls'] as List?)?.cast<String>(),
+        chapterLengths: (j['chapterLengths'] as List?)?.cast<int>(),
         addedAt: j['addedAt'] as int,
         lastReadAt: j['lastReadAt'] as int,
         chapterIndex: j['chapterIndex'] as int? ?? 0,

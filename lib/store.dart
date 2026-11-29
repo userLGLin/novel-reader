@@ -40,6 +40,16 @@ class Store {
       } catch (_) {}
     }
     _sort();
+    _resumeAll();
+  }
+
+  /// 启动时恢复未完成的书源后台下载
+  void _resumeAll() {
+    for (final b in books) {
+      if (b.sourceBookId != null && !b.isFullyCached) {
+        _ensureJob(b);
+      }
+    }
   }
 
   void _sort() {
@@ -92,6 +102,7 @@ class Store {
       author: _extractAuthor(text),
       chapterTitles: [for (final c in chapters) c.title],
       chapterStarts: [for (final c in chapters) c.start],
+      chapterLengths: [for (final c in chapters) c.end - c.start],
       addedAt: now,
       lastReadAt: now,
       totalChars: text.length,
@@ -102,122 +113,123 @@ class Store {
     return book;
   }
 
-  /// 书源下载入库：chapters 为 (章节标题, 章节URL, 正文) 列表，直接生成带章节表的书
+  // ================= 书源渐进下载 =================
+
+  final Map<String, _DownloadJob> _jobs = {};
+
+  /// 书源入库（流式）：只建元数据与空正文，随后后台按序缓存各章
   Future<Book> addSourceBook({
     required String title,
     String? author,
     required String sourceBookId,
-    required List<(String, String, String)> chapters,
+    required List<SourceChapter> chapters,
   }) async {
-    final sb = StringBuffer();
-    final titles = <String>[];
-    final starts = <int>[];
-    final urls = <String>[];
-    for (final (chapterTitle, url, body) in chapters) {
-      titles.add(chapterTitle);
-      starts.add(sb.length);
-      urls.add(url);
-      sb.write(chapterTitle);
-      sb.write('\n\n');
-      for (final line in body.split('\n')) {
-        final l = line.trim();
-        if (l.isEmpty) continue;
-        sb.write('　　');
-        sb.write(l);
-        sb.write('\n');
-      }
-      sb.write('\n');
-    }
-    final text = sb.toString();
-    if (text.trim().isEmpty) throw Exception('下载内容为空');
     final id = DateTime.now().millisecondsSinceEpoch.toString();
     if (kIsWeb) {
-      await _prefs.setString('text_$id', text);
+      await _prefs.setString('text_$id', '');
     } else {
       final dir = await _booksDir();
-      await File('${dir.path}/$id.txt').writeAsString(text, flush: true);
+      await File('${dir.path}/$id.txt').writeAsString('', flush: true);
     }
-    _textCache[id] = text;
+    _textCache[id] = '';
     final now = DateTime.now().millisecondsSinceEpoch;
     final book = Book(
       id: id,
       title: title.isEmpty ? '未命名' : title,
       author: (author == null || author.isEmpty) ? null : author,
-      chapterTitles: titles,
-      chapterStarts: starts,
-      sourceBookId: sourceBookId,
-      chapterUrls: urls,
+      chapterTitles: [for (final c in chapters) c.title],
+      chapterStarts: List.filled(chapters.length, -1),
+      chapterUrls: [for (final c in chapters) c.url],
+      chapterLengths: List.filled(chapters.length, 0),
       addedAt: now,
       lastReadAt: now,
-      totalChars: text.length,
     );
     books.add(book);
     await _saveBooks();
     revision.value++;
+    _startJob(book, chapters);
     return book;
   }
 
-  /// 检查书源更新：只抓取本地没有的新章节并追加，返回 (新增章数, 失败章数)
-  Future<(int, int)> refreshSourceBook(
-    Book book, {
-    void Function(int totalNew)? onTotalNew,
-    void Function(int done, int total)? onProgress,
-    bool Function()? isCancelled,
-  }) async {
-    final bookId = book.sourceBookId;
-    if (bookId == null) throw Exception('这本书不是书源下载的');
-    final knownUrls = book.chapterUrls;
-    final titles = book.chapterTitles;
+  void _startJob(Book book, List<SourceChapter> chapters) {
+    _jobs[book.id] = _DownloadJob(book, chapters);
+    _runJob(_jobs[book.id]!);
+  }
+
+  int? _nextMissing(Book book) {
     final starts = book.chapterStarts;
-    if (knownUrls == null || titles == null || starts == null) {
-      throw Exception('这本书缺少更新信息，请重新下载');
+    if (starts == null) return null;
+    for (var i = 0; i < starts.length; i++) {
+      if (starts[i] < 0) return i;
     }
+    return null;
+  }
+
+  Future<void> _runJob(_DownloadJob job) async {
+    if (job.running) return;
+    job.running = true;
     final adapter = BookSourceAdapter();
-    final toc = await adapter.tocUrl(bookId);
-    final all = await adapter.chapters(toc);
-    final fresh = BookSourceAdapter.freshChapters(all, knownUrls.toSet());
-    if (fresh.isEmpty) return (0, 0);
-    onTotalNew?.call(fresh.length);
-
-    final sb = StringBuffer();
-    var newTitles = <String>[];
-    var newStarts = <int>[];
-    var newUrls = <String>[];
-    var len = book.totalChars;
-    var added = 0;
-    var failed = 0;
-    for (var i = 0; i < fresh.length; i++) {
-      if (isCancelled?.call() ?? false) break;
-      final ch = fresh[i];
-      try {
-        final content = await adapter.chapterContent(ch.url);
-        if (content.trim().isEmpty) throw Exception('空内容');
-        final title = ch.title.isEmpty ? '第 ${titles.length + added + 1} 章' : ch.title;
-        newTitles.add(title);
-        newStarts.add(len);
-        newUrls.add(ch.url);
-        sb.write(title);
-        sb.write('\n\n');
-        for (final line in content.split('\n')) {
-          final l = line.trim();
-          if (l.isEmpty) continue;
-          sb.write('　　');
-          sb.write(l);
-          sb.write('\n');
+    try {
+      while (!job.cancelled) {
+        final book = job.book;
+        int? target;
+        final pri = job.priority;
+        if (pri != null) {
+          job.priority = null;
+          if (pri >= 0 &&
+              pri < book.chapterStarts!.length &&
+              book.chapterStarts![pri] < 0) {
+            target = pri;
+          }
         }
-        sb.write('\n');
-        len = book.totalChars + sb.length;
-        added++;
-      } catch (_) {
-        failed++;
+        target ??= _nextMissing(book);
+        if (target == null) break;
+        // 双任务竞争保护
+        if (book.chapterStarts![target] >= 0) continue;
+        final ch = job.chapters[target];
+        var ok = false;
+        for (var attempt = 0; attempt < 2 && !ok && !job.cancelled; attempt++) {
+          try {
+            final content = await adapter.chapterContent(ch.url);
+            if (content.trim().isEmpty) throw Exception('空内容');
+            await _appendChapter(book, target, ch.title, content);
+            ok = true;
+          } catch (_) {
+            await Future.delayed(const Duration(milliseconds: 300));
+          }
+        }
+        if (!ok) job.failed++;
+        if (job.priority == null) {
+          await Future.delayed(const Duration(milliseconds: 120));
+        }
       }
-      onProgress?.call(i + 1, fresh.length);
-      await Future.delayed(const Duration(milliseconds: 120));
+    } finally {
+      job.running = false;
+      revision.value++;
+      if (identical(_jobs[job.book.id], job) && _nextMissing(job.book) == null) {
+        _jobs.remove(job.book.id);
+      }
     }
-    if (added == 0) return (0, failed);
+  }
 
-    final baseText = await loadText(book);
-    final newText = '$baseText$sb';
+  Future<void> _appendChapter(
+      Book book, int index, String title, String content) async {
+    final sb = StringBuffer();
+    final t = title.isEmpty ? '第 ${index + 1} 章' : title;
+    sb.write(t);
+    sb.write('\n\n');
+    for (final line in content.split('\n')) {
+      final l = line.trim();
+      if (l.isEmpty) continue;
+      sb.write('　　');
+      sb.write(l);
+      sb.write('\n');
+    }
+    sb.write('\n');
+    final piece = sb.toString();
+
+    final base = await loadText(book);
+    final newText = '$base$piece';
     if (kIsWeb) {
       await _prefs.setString('text_${book.id}', newText);
     } else {
@@ -226,13 +238,98 @@ class Store {
           .writeAsString(newText, flush: true);
     }
     _textCache[book.id] = newText;
-    book.chapterTitles = [...titles, ...newTitles];
-    book.chapterStarts = [...starts, ...newStarts];
-    book.chapterUrls = [...knownUrls, ...newUrls];
+
+    book.chapterTitles![index] = t;
+    book.chapterStarts![index] = newText.length - piece.length;
+    book.chapterLengths![index] = piece.length;
     book.totalChars = newText.length;
     await _saveBooks();
-    revision.value++;
-    return (added, failed);
+    if (index % 5 == 0) revision.value++;
+  }
+
+  void _ensureJob(Book book) {
+    if (_jobs.containsKey(book.id)) return;
+    final titles = book.chapterTitles;
+    final urls = book.chapterUrls;
+    if (titles == null || urls == null || titles.length != urls.length) return;
+    _startJob(book, [
+      for (var i = 0; i < titles.length; i++) SourceChapter(titles[i], urls[i])
+    ]);
+  }
+
+  /// 打开书或书架时恢复未完成的下载
+  void resumeDownload(Book book) {
+    if (book.sourceBookId == null || book.isFullyCached) return;
+    _ensureJob(book);
+  }
+
+  /// 确保某章已缓存（阅读器调用）：已缓存立即返回；否则插队并等待
+  Future<bool> ensureChapter(Book book, int index,
+      {Duration timeout = const Duration(seconds: 40)}) async {
+    final starts = book.chapterStarts;
+    if (starts == null || index < 0 || index >= starts.length) return false;
+    if (starts[index] >= 0) return true;
+    _ensureJob(book);
+    _jobs[book.id]?.priority = index;
+    final sw = Stopwatch()..start();
+    while (sw.elapsed < timeout) {
+      if (starts[index] >= 0) return true;
+      final job = _jobs[book.id];
+      if (job != null && !job.running) _runJob(job);
+      await Future.delayed(const Duration(milliseconds: 150));
+    }
+    return false;
+  }
+
+  /// 等待前 count 章缓存完成（加入书架后进入阅读前使用）
+  Future<void> waitCached(Book book, int count,
+      {Duration timeout = const Duration(seconds: 30)}) async {
+    final sw = Stopwatch()..start();
+    while (sw.elapsed < timeout) {
+      final starts = book.chapterStarts;
+      if (starts == null) return;
+      var ok = true;
+      for (var i = 0; i < count && i < starts.length; i++) {
+        if (starts[i] < 0) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) return;
+      await Future.delayed(const Duration(milliseconds: 150));
+    }
+  }
+
+  /// 检查更新：把新章节加入队列后台缓存，返回新增章节数
+  Future<int> checkUpdates(Book book) async {
+    final bookId = book.sourceBookId;
+    if (bookId == null) throw Exception('这本书不是书源下载的');
+    final titles = book.chapterTitles;
+    final urls = book.chapterUrls;
+    final starts = book.chapterStarts;
+    final lengths = book.chapterLengths;
+    if (titles == null || urls == null || starts == null || lengths == null) {
+      throw Exception('这本书缺少更新信息，请重新下载');
+    }
+    final adapter = BookSourceAdapter();
+    final toc = await adapter.tocUrl(bookId);
+    final all = await adapter.chapters(toc);
+    final fresh = BookSourceAdapter.freshChapters(all, urls.toSet());
+    for (final ch in fresh) {
+      titles.add(ch.title);
+      urls.add(ch.url);
+      starts.add(-1);
+      lengths.add(0);
+    }
+    if (fresh.isNotEmpty) {
+      await _saveBooks();
+      revision.value++;
+    }
+    final old = _jobs.remove(book.id);
+    old?.cancelled = true;
+    _ensureJob(book);
+    resumeDownload(book);
+    return fresh.length;
   }
 
   /// 取章节表：优先用导入时存好的，没有（老数据）就现算并回写
@@ -243,15 +340,34 @@ class Store {
         starts != null &&
         titles.isNotEmpty &&
         titles.length == starts.length) {
+      var lengths = book.chapterLengths;
+      if (lengths == null || lengths.length != starts.length) {
+        // 老数据迁移：从相邻章节起点推导每章长度
+        lengths = List<int>.filled(starts.length, 0);
+        for (var i = 0; i < starts.length; i++) {
+          if (starts[i] < 0) continue;
+          final next = i + 1 < starts.length && starts[i + 1] >= 0
+              ? starts[i + 1]
+              : text.length;
+          lengths[i] = next - starts[i];
+        }
+        book.chapterLengths = lengths;
+        _saveBooks();
+      }
       return [
         for (var i = 0; i < starts.length; i++)
-          Chapter(titles[i], starts[i],
-              i + 1 < starts.length ? starts[i + 1] : text.length)
+          Chapter(
+              titles[i],
+              starts[i],
+              starts[i] >= 0
+                  ? starts[i] + (i < lengths.length ? lengths[i] : 0)
+                  : -1)
       ];
     }
     final chapters = splitChapters(text);
     book.chapterTitles = [for (final c in chapters) c.title];
     book.chapterStarts = [for (final c in chapters) c.start];
+    book.chapterLengths = [for (final c in chapters) c.end - c.start];
     _saveBooks();
     return chapters;
   }
@@ -286,6 +402,8 @@ class Store {
 
   Future<void> delete(Book book) async {
     books.removeWhere((b) => b.id == book.id);
+    final job = _jobs.remove(book.id);
+    job?.cancelled = true;
     _textCache.remove(book.id);
     if (kIsWeb) {
       await _prefs.remove('text_${book.id}');
@@ -315,4 +433,14 @@ class Store {
     await _saveBooks();
     revision.value++;
   }
+}
+/// 书源后台下载任务
+class _DownloadJob {
+  final Book book;
+  final List<SourceChapter> chapters;
+  int? priority; // 用户正在阅读、需要插队的章节
+  int failed = 0;
+  bool cancelled = false;
+  bool running = false;
+  _DownloadJob(this.book, this.chapters);
 }
