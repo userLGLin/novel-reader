@@ -15,7 +15,8 @@ dependencies:
   fast_gbk: ^1.0.0
   http: ^1.2.0
   html: ^0.15.4
-  audioplayers: ^6.1.0
+  just_audio: ^0.9.40
+  audio_session: ^0.1.21
 
 dev_dependencies:
   flutter_test:

@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:audioplayers/audioplayers.dart';
+import 'package:audio_session/audio_session.dart';
+import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'aliyun_tts.dart';
@@ -41,36 +42,35 @@ List<TtsSegment> buildTtsSegments(String content) {
   return segments;
 }
 
-/// 把音频字节写成临时 mp3 文件并返回音源（iOS 上 BytesSource 不可靠）
-Future<DeviceFileSource> bytesToFileSource(Uint8List bytes) async {
+/// 音频字节写成临时 mp3 文件，返回路径
+Future<String> bytesToTempFile(Uint8List bytes) async {
   final dir = await getTemporaryDirectory();
   final file =
       File('${dir.path}/tts_${DateTime.now().microsecondsSinceEpoch}.mp3');
   await file.writeAsBytes(bytes, flush: true);
-  return DeviceFileSource(file.path);
+  return file.path;
 }
 
-/// 顺序合成 + 双播放器无缝衔接 + 3 段预取
+/// 顺序合成 + just_audio 队列无缝播放 + 3 段预取 + 后台播放
 class TtsController {
-  static const _prefetchAhead = 3;
+  static const _ahead = 3;
 
-  final List<AudioPlayer> _players = [AudioPlayer(), AudioPlayer()];
-  int _activePlayer = 0;
+  final AudioPlayer _player = AudioPlayer();
+  ConcatenatingAudioSource? _queue;
 
   AliyunTts? _client;
   List<TtsSegment> _segments = const [];
+  int _fromIndex = 0;
   int _index = 0;
+  int _queuedThrough = -1; // 已入队到的段落序号
   bool _active = false;
   bool _paused = false;
+  bool _filling = false;
   double _speed = 1.0;
 
-  /// 已合成并落盘的段落：index -> 临时文件路径
-  final Map<int, String> _ready = {};
-  final Set<int> _inflight = {};
   final Set<String> _tempFiles = {};
-
-  /// 已装进空闲播放器、等待续播的段落
-  int? _preparedIndex;
+  StreamSubscription? _indexSub;
+  StreamSubscription? _stateSub;
 
   Timer? _sleepTimer;
   Duration? _sleepRemaining;
@@ -86,156 +86,142 @@ class TtsController {
   double get speed => _speed;
   Duration? get sleepRemaining => _sleepRemaining;
 
-  TtsController() {
-    for (final p in _players) {
-      p.setAudioContext(AudioContext(
-        android: const AudioContextAndroid(
-          isSpeakerphoneOn: true,
-          audioFocus: AndroidAudioFocus.gain,
-        ),
-        iOS: AudioContextIOS(
-          category: AVAudioSessionCategory.playback,
-          options: const {},
-        ),
-      )).catchError((_) {});
-      p.onPlayerComplete.listen((_) {
-        if (!identical(p, _players[_activePlayer])) return;
-        _advance();
-      });
-    }
-  }
-
-  Future<void> _advance() async {
-    if (!_active || _paused) return;
-    _index++;
-    if (_index >= _segments.length) {
-      _active = false;
-      _cleanupAll();
-      onFinished?.call();
-      return;
-    }
-    await _playCurrent();
+  Future<void> _initSession() async {
+    final session = await AudioSession.instance;
+    await session.configure(const AudioSessionConfiguration(
+      avAudioSessionCategory: AVAudioSessionCategory.playback,
+      avAudioSessionCategoryOptions: AVAudioSessionCategoryOptions.duckOthers,
+      avAudioSessionMode: AVAudioSessionMode.spokenAudio,
+      avAudioSessionRouteSharingPolicy:
+          AVAudioSessionRouteSharingPolicy.defaultPolicy,
+      avAudioSessionSetActiveOptions: AVAudioSessionSetActiveOptions.none,
+      androidAudioAttributes: AndroidAudioAttributes(
+        contentType: AndroidAudioContentType.speech,
+        usage: AndroidAudioUsage.media,
+      ),
+      androidAudioFocusGainType: AndroidAudioFocusGainType.gain,
+      androidWillPauseWhenDucked: true,
+    ));
+    await session.setActive(true);
   }
 
   Future<void> start(AliyunTts client, List<TtsSegment> segments,
       {int fromIndex = 0}) async {
     await stop();
+    if (segments.isEmpty) return;
+    try {
+      await _initSession();
+    } catch (_) {}
     _client = client;
     _segments = segments;
-    _index = fromIndex.clamp(0, segments.length - 1);
-    _active = segments.isNotEmpty;
+    _fromIndex = fromIndex.clamp(0, segments.length - 1);
+    _index = _fromIndex;
+    _queuedThrough = _fromIndex - 1;
+    _active = true;
     _paused = false;
-    _ready.clear();
-    _inflight.clear();
-    _preparedIndex = null;
-    _cleanupAll(); // 清理上次会话残留
-    if (_active) await _playCurrent();
-  }
 
-  Future<void> _playCurrent() async {
-    if (!_active || _client == null) return;
-    onProgress?.call(_index, _segments.length);
-    final player = _players[1 - _activePlayer];
-    final prepared = _preparedIndex == _index;
+    final queue = ConcatenatingAudioSource(children: []);
+    _queue = queue;
     try {
-      final path = await _ensureFile(_index);
-      if (!_active) return;
-      if (!prepared) {
-        await player.setSource(DeviceFileSource(path));
-      }
-      await player.setPlaybackRate(_speed);
-      await player.resume();
-      _activePlayer = 1 - _activePlayer;
-      _preparedIndex = null;
-      _ready.remove(_index);
+      await _player.setAudioSource(queue);
+    } catch (_) {}
+
+    // 先备好第一段，然后开播
+    await _ensureAhead(until: _fromIndex);
+    if (!_active) return;
+    try {
+      await _player.setSpeed(_speed);
+      await _player.play();
     } catch (e) {
       _active = false;
-      _cleanupAll();
-      onError?.call(e.toString().replaceFirst('Exception: ', ''));
+      onError?.call('播放失败：$e');
       return;
     }
-    _prefetchMore();
-    _tryPrepareNext();
+    onProgress?.call(_index, _segments.length);
+
+    _indexSub?.cancel();
+    _indexSub = _player.currentIndexStream.listen((qi) {
+      if (!_active || qi == null) return;
+      final seg = _fromIndex + qi;
+      if (seg != _index) {
+        _index = seg;
+        onProgress?.call(_index, _segments.length);
+        _ensureAhead();
+      }
+    });
+    _stateSub?.cancel();
+    _stateSub = _player.processingStateStream.listen((state) {
+      if (state != ProcessingState.completed || !_active) return;
+      _onQueueEnd();
+    });
+    _ensureAhead();
   }
 
-  /// 预取后 3 段（合成即落盘）
-  void _prefetchMore() {
-    for (var k = 1; k <= _prefetchAhead; k++) {
-      final i = _index + k;
-      if (i >= _segments.length) break;
-      if (_ready.containsKey(i) || _inflight.contains(i)) continue;
-      _inflight.add(i);
-      _ensureFile(i).then((path) {
-        if (!_active) {
-          _deleteFile(path);
-          return;
+  Future<void> _onQueueEnd() async {
+    if (_queuedThrough >= _segments.length - 1) {
+      _active = false;
+      _cleanupTemp();
+      onFinished?.call();
+      return;
+    }
+    // 队列暂时断供（合成滞后）：补齐后继续
+    await _ensureAhead(until: _queuedThrough + 1);
+    if (!_active) return;
+    try {
+      await _player.seekToNext();
+      await _player.play();
+    } catch (e) {
+      _active = false;
+      onError?.call('播放中断：$e');
+    }
+  }
+
+  /// 顺序合成并入队，保证领先当前朗读位置 _ahead 段
+  Future<void> _ensureAhead({int? until}) async {
+    if (_filling) return;
+    _filling = true;
+    try {
+      while (_active) {
+        final target = until ?? (_index + _ahead - 1);
+        if (_queuedThrough >= target ||
+            _queuedThrough >= _segments.length - 1) {
+          break;
         }
-        _ready[i] = path;
-        _tryPrepareNext();
-      }).catchError((_) {}).whenComplete(() => _inflight.remove(i));
-    }
-  }
-
-  /// 把下一段装进空闲播放器，做到读完即续播
-  bool _preparing = false;
-  Future<void> _tryPrepareNext() async {
-    if (_preparing || !_active || _preparedIndex != null) return;
-    final next = _index + 1;
-    if (next >= _segments.length) return;
-    final path = _ready[next];
-    if (path == null) return;
-    final idle = _players[1 - _activePlayer];
-    _preparing = true;
-    try {
-      await idle.setSource(DeviceFileSource(path));
-      await idle.setPlaybackRate(_speed);
-      _preparedIndex = next;
-    } catch (_) {
-      _preparedIndex = null;
+        final next = _queuedThrough + 1;
+        try {
+          final bytes = await _client!.synthesize(_segments[next].text);
+          if (!_active) return;
+          final path = await bytesToTempFile(bytes);
+          if (!_active) {
+            _tempFiles.remove(path);
+            try {
+              File(path).deleteSync();
+            } catch (_) {}
+            return;
+          }
+          _tempFiles.add(path);
+          await _queue!.add(AudioSource.file(path));
+          _queuedThrough = next;
+        } catch (e) {
+          // 单段合成失败：标记跳过，继续下一段
+          _queuedThrough = next;
+          if (onError != null) {
+            onError!('语音合成失败（已跳过一段）：${e.toString().replaceFirst('Exception: ', '')}');
+          }
+        }
+      }
     } finally {
-      _preparing = false;
+      _filling = false;
     }
   }
 
-  Future<String> _ensureFile(int index) async {
-    final ready = _ready[index];
-    if (ready != null) {
-      _ready.remove(index);
-      return ready;
-    }
-    final bytes = await _client!.synthesize(_segments[index].text);
-    final dir = await getTemporaryDirectory();
-    final path =
-        '${dir.path}/tts_${DateTime.now().microsecondsSinceEpoch}_$index.mp3';
-    await File(path).writeAsBytes(bytes, flush: true);
-    _tempFiles.add(path);
-    return path;
-  }
-
-  void _deleteFile(String? path) {
-    if (path == null) return;
-    _tempFiles.remove(path);
-    try {
-      File(path).deleteSync();
-    } catch (_) {}
-  }
-
-  void _cleanupAll() {
-    for (final p in _tempFiles.toList()) {
-      _deleteFile(p);
-    }
-    _ready.clear();
-  }
-
-  /// 播放速率（实时生效，区间 0.5–2.0）
   Future<void> setSpeed(double s) async {
     _speed = s.clamp(0.5, 2.0);
     try {
-      await _players[_activePlayer].setPlaybackRate(_speed);
+      await _player.setSpeed(_speed);
     } catch (_) {}
   }
 
-  /// 定时停止：到点自动停止朗读
   void startSleepTimer(Duration d) {
     _sleepTimer?.cancel();
     _sleepRemaining = d;
@@ -267,36 +253,48 @@ class TtsController {
   Future<void> pause() async {
     if (!_active) return;
     _paused = true;
-    await _players[_activePlayer].pause();
+    try {
+      await _player.pause();
+    } catch (_) {}
   }
 
   Future<void> resume() async {
     if (!_active) return;
     _paused = false;
-    await _players[_activePlayer].resume();
+    try {
+      await _player.play();
+    } catch (_) {}
+  }
+
+  void _cleanupTemp() {
+    for (final p in _tempFiles.toList()) {
+      try {
+        File(p).deleteSync();
+      } catch (_) {}
+    }
+    _tempFiles.clear();
   }
 
   Future<void> stop() async {
     _active = false;
     _paused = false;
-    _preparedIndex = null;
-    _ready.clear();
-    for (final p in _players) {
-      try {
-        await p.stop();
-      } catch (_) {}
-    }
-    _cleanupAll();
+    _indexSub?.cancel();
+    _stateSub?.cancel();
+    try {
+      await _player.stop();
+    } catch (_) {}
+    _queue = null;
+    _cleanupTemp();
   }
 
   Future<void> dispose() async {
     _active = false;
     _sleepTimer?.cancel();
-    _cleanupAll();
-    for (final p in _players) {
-      try {
-        await p.dispose();
-      } catch (_) {}
-    }
+    _indexSub?.cancel();
+    _stateSub?.cancel();
+    _cleanupTemp();
+    try {
+      await _player.dispose();
+    } catch (_) {}
   }
 }

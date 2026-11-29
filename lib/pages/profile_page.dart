@@ -1,5 +1,5 @@
-import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
+import 'package:just_audio/just_audio.dart';
 
 import '../import_action.dart';
 import '../store.dart';
@@ -78,10 +78,10 @@ class _ProfilePageState extends State<ProfilePage> {
         volume: _store.ttsVolume,
       );
       final bytes = await client.synthesize('你好，这是一段听书测试。');
+      final path = await bytesToTempFile(bytes);
       _testPlayer ??= AudioPlayer();
-      await _testPlayer!.stop();
-      final source = await bytesToFileSource(bytes);
-      await _testPlayer!.play(source);
+      await _testPlayer!.setAudioSource(AudioSource.file(path));
+      await _testPlayer!.play();
       if (mounted) showToast(context, '合成成功，正在播放测试语音');
     } catch (e) {
       if (mounted) {
