@@ -316,25 +316,25 @@ class _ReaderPageState extends State<ReaderPage> {
                                   return _buildEndCard(theme);
                                 }
                                 final p = _pages[idx];
+                                final pageText = _text.substring(
+                                    _chapter.start +
+                                        _contentStartInChapter +
+                                        p.start,
+                                    _chapter.start +
+                                        _contentStartInChapter +
+                                        p.end);
                                 return Padding(
                                   padding: const EdgeInsets.only(
                                       left: hPad,
                                       right: hPad,
                                       top: headerH,
                                       bottom: footerH),
-                                  child: Align(
-                                    alignment: Alignment.topLeft,
-                                    child: Text(
-                                      _text.substring(
-                                          _chapter.start +
-                                              _contentStartInChapter +
-                                              p.start,
-                                          _chapter.start +
-                                              _contentStartInChapter +
-                                              p.end),
-                                      style: TextStyle(
-                                        fontSize: _store.fontSize,
-                                        height: 1.8,
+                                  child: SizedBox.expand(
+                                    child: CustomPaint(
+                                      painter: PageTextPainter(
+                                        text: pageText,
+                                        style: readerTextStyle(
+                                            _store.fontSize),
                                         color: theme.fg,
                                       ),
                                     ),

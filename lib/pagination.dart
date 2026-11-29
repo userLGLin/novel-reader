@@ -2,11 +2,50 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+/// 阅读正文的统一文字样式：分页测量与页面绘制必须共用，保证断行一致
+/// （不指定字距/词距，避免继承主题默认值导致渲染比测量宽）
+TextStyle readerTextStyle(double fontSize) => TextStyle(
+      fontSize: fontSize,
+      height: 1.8,
+      letterSpacing: 0,
+      wordSpacing: 0,
+    );
+
 /// 一页在全书/章节文本中的起止偏移
 class PageSlice {
   final int start;
   final int end;
   const PageSlice(this.start, this.end);
+}
+
+/// 直接用 TextPainter 绘制一页正文：与分页测量使用完全相同的参数，
+/// 避免 Text 组件继承环境样式（字距/缩放）导致断行不一致、末行被裁。
+class PageTextPainter extends CustomPainter {
+  final String text;
+  final TextStyle style;
+  final Color color;
+  PageTextPainter({
+    required this.text,
+    required this.style,
+    required this.color,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final tp = TextPainter(
+      text: TextSpan(text: text, style: style.copyWith(color: color)),
+      textDirection: TextDirection.ltr,
+      locale: const Locale('zh'),
+    )..layout(maxWidth: size.width);
+    tp.paint(canvas, Offset.zero);
+    tp.dispose();
+  }
+
+  @override
+  bool shouldRepaint(PageTextPainter oldDelegate) =>
+      oldDelegate.text != text ||
+      oldDelegate.style != style ||
+      oldDelegate.color != color;
 }
 
 /// 可增量推进的分页器：一次只算 maxPages 页，供"后台分帧预热"使用。
@@ -18,7 +57,7 @@ class ChapterPaginator {
     required this.height,
     required this.fontSize,
     this.lineHeightFactor = 1.8,
-  }) : _style = TextStyle(fontSize: fontSize, height: lineHeightFactor) {
+  }) : _style = readerTextStyle(fontSize) {
     if (text.isNotEmpty && width > 0 && height > 0) {
       final probe = _make('汉')..layout();
       _lineHeight = probe.preferredLineHeight;
@@ -48,6 +87,7 @@ class ChapterPaginator {
   TextPainter _make(String s, {int? maxLines}) => TextPainter(
         text: TextSpan(text: s, style: _style),
         textDirection: TextDirection.ltr,
+        locale: const Locale('zh'),
         maxLines: maxLines,
       );
 
