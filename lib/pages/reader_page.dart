@@ -40,6 +40,9 @@ class _ReaderPageState extends State<ReaderPage> {
   double _ttsSpeed = 1.0;
   bool _ttsPaused = false;
   Duration? _ttsRemaining;
+  bool _drawerDescending = false;
+  ScrollController? _drawerScroll;
+  String _drawerScrollKey = '';
 
   /// 章节分页缓存键前缀（含书名，跨实例复用）
   String _pageKey(int chapter, double w, double h) =>
@@ -335,6 +338,7 @@ class _ReaderPageState extends State<ReaderPage> {
   @override
   void dispose() {
     _prefetcher = null;
+    _drawerScroll?.dispose();
     _tts?.dispose();
     _controller.dispose();
     super.dispose();
@@ -891,6 +895,18 @@ class _ReaderPageState extends State<ReaderPage> {
   }
 
   Widget _buildChapterDrawer(ReaderTheme theme) {
+    const rowExtent = 44.0;
+    final total = _chapters.length;
+    final pos = _drawerDescending ? total - 1 - _chapterIndex : _chapterIndex;
+    // 每次打开/切换排序都重建滚动控制器，直接定位到当前章
+    final key = '$_chapterIndex|$_drawerDescending|$total';
+    if (_drawerScrollKey != key) {
+      _drawerScroll?.dispose();
+      _drawerScroll = ScrollController(
+          initialScrollOffset:
+              (pos * rowExtent - 80).clamp(0.0, double.infinity));
+      _drawerScrollKey = key;
+    }
     return Drawer(
       backgroundColor: theme.panel,
       child: SafeArea(
@@ -898,35 +914,63 @@ class _ReaderPageState extends State<ReaderPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text('目录 · ${_chapters.length} 章',
-                  style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: theme.fg)),
+              padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
+              child: Row(
+                children: [
+                  Text('目录 · $total 章',
+                      style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: theme.fg)),
+                  const Spacer(),
+                  TextButton.icon(
+                    icon: Icon(
+                        _drawerDescending
+                            ? Icons.sort
+                            : Icons.sort_rounded,
+                        size: 16,
+                        color: theme.fg),
+                    label: Text(
+                      _drawerDescending ? '倒序' : '正序',
+                      style: TextStyle(fontSize: 12, color: theme.fg),
+                    ),
+                    onPressed: () => setState(() {
+                      _drawerDescending = !_drawerDescending;
+                    }),
+                  ),
+                ],
+              ),
             ),
             Expanded(
               child: ListView.builder(
-                itemCount: _chapters.length,
-                itemBuilder: (context, i) {
+                controller: _drawerScroll,
+                itemExtent: rowExtent,
+                itemCount: total,
+                itemBuilder: (context, display) {
+                  final i =
+                      _drawerDescending ? total - 1 - display : display;
                   final selected = i == _chapterIndex;
-                  return ListTile(
-                    dense: true,
-                    title: Text(
-                      _chapters[i].title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: selected ? theme.fg : theme.sub,
-                        fontWeight:
-                            selected ? FontWeight.bold : FontWeight.normal,
-                      ),
-                    ),
+                  return InkWell(
                     onTap: () {
                       Navigator.of(context).pop();
                       _jumpToChapter(i);
                     },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        _chapters[i].title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: selected ? theme.fg : theme.sub,
+                          fontWeight: selected
+                              ? FontWeight.bold
+                              : FontWeight.normal,
+                        ),
+                      ),
+                    ),
                   );
                 },
               ),
