@@ -25,6 +25,12 @@ class _ProfilePageState extends State<ProfilePage> {
       TextEditingController(text: _store.ttsAccessKeySecret);
   late final TextEditingController _ttsVoice =
       TextEditingController(text: _store.ttsVoice);
+  late final TextEditingController _ttsRate =
+      TextEditingController(text: '${_store.ttsSpeechRate}');
+  late final TextEditingController _ttsPitch =
+      TextEditingController(text: '${_store.ttsPitchRate}');
+  late final TextEditingController _ttsVolume =
+      TextEditingController(text: '${_store.ttsVolume}');
   bool _secretVisible = false;
   bool _testing = false;
   AudioPlayer? _testPlayer;
@@ -35,6 +41,9 @@ class _ProfilePageState extends State<ProfilePage> {
     _ttsAk.dispose();
     _ttsSk.dispose();
     _ttsVoice.dispose();
+    _ttsRate.dispose();
+    _ttsPitch.dispose();
+    _ttsVolume.dispose();
     _testPlayer?.dispose();
     super.dispose();
   }
@@ -45,6 +54,9 @@ class _ProfilePageState extends State<ProfilePage> {
       accessKeyId: _ttsAk.text,
       accessKeySecret: _ttsSk.text,
       voice: _ttsVoice.text,
+      speechRate: int.tryParse(_ttsRate.text.trim()) ?? 0,
+      pitchRate: int.tryParse(_ttsPitch.text.trim()) ?? 0,
+      volume: int.tryParse(_ttsVolume.text.trim()) ?? 50,
     );
   }
 
@@ -61,6 +73,9 @@ class _ProfilePageState extends State<ProfilePage> {
         accessKeyId: _store.ttsAccessKeyId,
         accessKeySecret: _store.ttsAccessKeySecret,
         voice: _store.ttsVoice,
+        speechRate: _store.ttsSpeechRate,
+        pitchRate: _store.ttsPitchRate,
+        volume: _store.ttsVolume,
       );
       final bytes = await client.synthesize('你好，这是一段听书测试。');
       _testPlayer ??= AudioPlayer();
@@ -95,6 +110,20 @@ class _ProfilePageState extends State<ProfilePage> {
                     setState(() => _secretVisible = !_secretVisible),
               )
             : null,
+        border: const OutlineInputBorder(),
+      ),
+    );
+  }
+
+  Widget _ttsNumField(String label, TextEditingController c) {
+    return TextField(
+      controller: c,
+      keyboardType: TextInputType.numberWithOptions(signed: true),
+      style: const TextStyle(fontSize: 13),
+      decoration: InputDecoration(
+        labelText: label,
+        labelStyle: const TextStyle(fontSize: 10),
+        isDense: true,
         border: const OutlineInputBorder(),
       ),
     );
@@ -216,7 +245,17 @@ class _ProfilePageState extends State<ProfilePage> {
                 const SizedBox(height: 10),
                 _ttsField('AccessKeySecret', _ttsSk, secret: true),
                 const SizedBox(height: 10),
-                _ttsField('音色（如 xiaoyun / xiaofeng / sitian）', _ttsVoice),
+                _ttsField('音色（如 zhifeng_emo / xiaoyun）', _ttsVoice),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(child: _ttsNumField('语速 -500~500', _ttsRate)),
+                    const SizedBox(width: 8),
+                    Expanded(child: _ttsNumField('音调 -500~500', _ttsPitch)),
+                    const SizedBox(width: 8),
+                    Expanded(child: _ttsNumField('音量 0~100', _ttsVolume)),
+                  ],
+                ),
                 const SizedBox(height: 12),
                 Row(
                   children: [

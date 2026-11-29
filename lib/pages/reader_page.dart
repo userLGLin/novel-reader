@@ -380,6 +380,9 @@ class _ReaderPageState extends State<ReaderPage> {
       accessKeyId: _store.ttsAccessKeyId,
       accessKeySecret: _store.ttsAccessKeySecret,
       voice: _store.ttsVoice,
+      speechRate: _store.ttsSpeechRate,
+      pitchRate: _store.ttsPitchRate,
+      volume: _store.ttsVolume,
     );
     await _tts!.start(client, segments, fromIndex: index);
     if (mounted) setState(() {});

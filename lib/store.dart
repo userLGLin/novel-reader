@@ -31,6 +31,9 @@ class Store {
   String ttsAccessKeyId = '';
   String ttsAccessKeySecret = '';
   String ttsVoice = 'xiaoyun';
+  int ttsSpeechRate = 0; // -500..500
+  int ttsPitchRate = 0; // -500..500
+  int ttsVolume = 50; // 0..100
 
   bool get ttsConfigured =>
       ttsAppKey.isNotEmpty &&
@@ -45,6 +48,9 @@ class Store {
     ttsAccessKeyId = _prefs.getString('ttsAccessKeyId') ?? '';
     ttsAccessKeySecret = _prefs.getString('ttsAccessKeySecret') ?? '';
     ttsVoice = _prefs.getString('ttsVoice') ?? 'xiaoyun';
+    ttsSpeechRate = _prefs.getInt('ttsSpeechRate') ?? 0;
+    ttsPitchRate = _prefs.getInt('ttsPitchRate') ?? 0;
+    ttsVolume = _prefs.getInt('ttsVolume') ?? 50;
     final raw = _prefs.getString('books');
     if (raw != null) {
       try {
@@ -91,15 +97,24 @@ class Store {
     required String accessKeyId,
     required String accessKeySecret,
     required String voice,
+    int speechRate = 0,
+    int pitchRate = 0,
+    int volume = 50,
   }) async {
     ttsAppKey = appKey.trim();
     ttsAccessKeyId = accessKeyId.trim();
     ttsAccessKeySecret = accessKeySecret.trim();
     ttsVoice = voice.trim().isEmpty ? 'xiaoyun' : voice.trim();
+    ttsSpeechRate = speechRate.clamp(-500, 500);
+    ttsPitchRate = pitchRate.clamp(-500, 500);
+    ttsVolume = volume.clamp(0, 100);
     await _prefs.setString('ttsAppKey', ttsAppKey);
     await _prefs.setString('ttsAccessKeyId', ttsAccessKeyId);
     await _prefs.setString('ttsAccessKeySecret', ttsAccessKeySecret);
     await _prefs.setString('ttsVoice', ttsVoice);
+    await _prefs.setInt('ttsSpeechRate', ttsSpeechRate);
+    await _prefs.setInt('ttsPitchRate', ttsPitchRate);
+    await _prefs.setInt('ttsVolume', ttsVolume);
   }
 
   Future<Directory> _booksDir() async {

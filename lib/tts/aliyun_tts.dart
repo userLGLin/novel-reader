@@ -12,12 +12,18 @@ class AliyunTts {
   final String accessKeyId;
   final String accessKeySecret;
   final String voice;
+  final int speechRate; // -500..500
+  final int pitchRate; // -500..500
+  final int volume; // 0..100
 
   AliyunTts({
     required this.appKey,
     required this.accessKeyId,
     required this.accessKeySecret,
     this.voice = 'xiaoyun',
+    this.speechRate = 0,
+    this.pitchRate = 0,
+    this.volume = 50,
   });
 
   static String? _token;
@@ -38,6 +44,9 @@ class AliyunTts {
             'format': 'mp3',
             'voice': voice,
             'sample_rate': 16000,
+            'speech_rate': speechRate,
+            'pitch_rate': pitchRate,
+            'volume': volume,
           }),
         )
         .timeout(const Duration(seconds: 20));
