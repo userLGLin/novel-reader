@@ -5,6 +5,7 @@ import '../import_action.dart';
 import '../store.dart';
 import '../themes.dart';
 import '../tts/aliyun_tts.dart';
+import '../tts/tts_controller.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
@@ -64,7 +65,8 @@ class _ProfilePageState extends State<ProfilePage> {
       final bytes = await client.synthesize('你好，这是一段听书测试。');
       _testPlayer ??= AudioPlayer();
       await _testPlayer!.stop();
-      await _testPlayer!.play(BytesSource(bytes));
+      final source = await bytesToFileSource(bytes);
+      await _testPlayer!.play(source);
       if (mounted) showToast(context, '合成成功，正在播放测试语音');
     } catch (e) {
       if (mounted) {

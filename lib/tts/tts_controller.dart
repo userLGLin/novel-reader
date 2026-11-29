@@ -1,8 +1,19 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'aliyun_tts.dart';
+
+/// 把音频字节写成临时 mp3 文件并返回音源（iOS 上 BytesSource 不可靠）
+Future<DeviceFileSource> bytesToFileSource(Uint8List bytes) async {
+  final dir = await getTemporaryDirectory();
+  final file =
+      File('${dir.path}/tts_${DateTime.now().microsecondsSinceEpoch}.mp3');
+  await file.writeAsBytes(bytes, flush: true);
+  return DeviceFileSource(file.path);
+}
 
 /// 一段待朗读文本（offsets 相对章节正文）
 class TtsSegment {
@@ -46,6 +57,7 @@ class TtsController {
   int _index = 0;
   bool _active = false;
   bool _paused = false;
+  String? _lastTempPath;
   final Map<int, Uint8List> _prefetch = {};
 
   void Function(int index, int total)? onProgress;
@@ -56,6 +68,16 @@ class TtsController {
   bool get isPaused => _paused;
 
   TtsController() {
+    _player.setAudioContext(AudioContext(
+      android: const AudioContextAndroid(
+        isSpeakerphoneOn: true,
+        audioFocus: AndroidAudioFocus.gain,
+      ),
+      iOS: AudioContextIOS(
+        category: AVAudioSessionCategory.playback,
+        options: const {},
+      ),
+    )).catchError((_) {});
     _player.onPlayerComplete.listen((_) async {
       if (!_active || _paused) return;
       _index++;
@@ -96,7 +118,15 @@ class TtsController {
     _doPrefetch(_index + 1);
     try {
       await _player.stop();
-      await _player.play(BytesSource(bytes));
+      final source = await bytesToFileSource(bytes);
+      if (!_active) {
+        _deleteTemp(source.path);
+        return;
+      }
+      await _player.play(source);
+      final old = _lastTempPath;
+      _lastTempPath = source.path;
+      if (old != null) _deleteTemp(old);
     } catch (e) {
       _active = false;
       onError?.call('播放失败：$e');
@@ -124,6 +154,12 @@ class TtsController {
     await _player.resume();
   }
 
+  void _deleteTemp(String path) {
+    try {
+      File(path).deleteSync();
+    } catch (_) {}
+  }
+
   Future<void> stop() async {
     _active = false;
     _paused = false;
@@ -135,6 +171,8 @@ class TtsController {
 
   Future<void> dispose() async {
     _active = false;
+    final path = _lastTempPath;
+    if (path != null) _deleteTemp(path);
     try {
       await _player.dispose();
     } catch (_) {}
