@@ -25,6 +25,15 @@ Future<void> main(List<String> args) async {
   }
   if (chapters.isEmpty) return;
 
+  // 模拟"本地已有前 3 章"的检查更新对比
+  final known = chapters.take(3).map((c) => c.url).toSet();
+  final fresh = BookSourceAdapter.freshChapters(chapters, known);
+  print('更新对比：已知 3 章 → 新章节 ${fresh.length} 章'
+      '（应为 ${chapters.length - 3}）'
+      '${fresh.length == chapters.length - 3 ? ' ✅' : ' ❌'}');
+  print('更新对比：全部已知 → 新章节 '
+      '${BookSourceAdapter.freshChapters(chapters, chapters.map((c) => c.url).toSet()).length} 章（应为 0）');
+
   final content = await a.chapterContent(chapters.first.url);
   final preview =
       content.length > 120 ? content.substring(0, 120) : content;

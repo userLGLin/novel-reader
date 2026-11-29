@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'models.dart';
+import 'source/yuedusk_source.dart';
 
 /// 本地存储：书籍元数据/设置放 SharedPreferences；
 /// 正文在移动端存应用 Documents 目录的文件，Web 预览时存 prefs（仅供调试）。
@@ -101,18 +102,21 @@ class Store {
     return book;
   }
 
-  /// 书源下载入库：chapters 为 (章节标题, 正文) 列表，直接生成带章节表的书
+  /// 书源下载入库：chapters 为 (章节标题, 章节URL, 正文) 列表，直接生成带章节表的书
   Future<Book> addSourceBook({
     required String title,
     String? author,
-    required List<(String, String)> chapters,
+    required String sourceBookId,
+    required List<(String, String, String)> chapters,
   }) async {
     final sb = StringBuffer();
     final titles = <String>[];
     final starts = <int>[];
-    for (final (chapterTitle, body) in chapters) {
+    final urls = <String>[];
+    for (final (chapterTitle, url, body) in chapters) {
       titles.add(chapterTitle);
       starts.add(sb.length);
+      urls.add(url);
       sb.write(chapterTitle);
       sb.write('\n\n');
       for (final line in body.split('\n')) {
@@ -141,6 +145,8 @@ class Store {
       author: (author == null || author.isEmpty) ? null : author,
       chapterTitles: titles,
       chapterStarts: starts,
+      sourceBookId: sourceBookId,
+      chapterUrls: urls,
       addedAt: now,
       lastReadAt: now,
       totalChars: text.length,
@@ -149,6 +155,84 @@ class Store {
     await _saveBooks();
     revision.value++;
     return book;
+  }
+
+  /// 检查书源更新：只抓取本地没有的新章节并追加，返回 (新增章数, 失败章数)
+  Future<(int, int)> refreshSourceBook(
+    Book book, {
+    void Function(int totalNew)? onTotalNew,
+    void Function(int done, int total)? onProgress,
+    bool Function()? isCancelled,
+  }) async {
+    final bookId = book.sourceBookId;
+    if (bookId == null) throw Exception('这本书不是书源下载的');
+    final knownUrls = book.chapterUrls;
+    final titles = book.chapterTitles;
+    final starts = book.chapterStarts;
+    if (knownUrls == null || titles == null || starts == null) {
+      throw Exception('这本书缺少更新信息，请重新下载');
+    }
+    final adapter = BookSourceAdapter();
+    final toc = await adapter.tocUrl(bookId);
+    final all = await adapter.chapters(toc);
+    final fresh = BookSourceAdapter.freshChapters(all, knownUrls.toSet());
+    if (fresh.isEmpty) return (0, 0);
+    onTotalNew?.call(fresh.length);
+
+    final sb = StringBuffer();
+    var newTitles = <String>[];
+    var newStarts = <int>[];
+    var newUrls = <String>[];
+    var len = book.totalChars;
+    var added = 0;
+    var failed = 0;
+    for (var i = 0; i < fresh.length; i++) {
+      if (isCancelled?.call() ?? false) break;
+      final ch = fresh[i];
+      try {
+        final content = await adapter.chapterContent(ch.url);
+        if (content.trim().isEmpty) throw Exception('空内容');
+        final title = ch.title.isEmpty ? '第 ${titles.length + added + 1} 章' : ch.title;
+        newTitles.add(title);
+        newStarts.add(len);
+        newUrls.add(ch.url);
+        sb.write(title);
+        sb.write('\n\n');
+        for (final line in content.split('\n')) {
+          final l = line.trim();
+          if (l.isEmpty) continue;
+          sb.write('　　');
+          sb.write(l);
+          sb.write('\n');
+        }
+        sb.write('\n');
+        len = book.totalChars + sb.length;
+        added++;
+      } catch (_) {
+        failed++;
+      }
+      onProgress?.call(i + 1, fresh.length);
+      await Future.delayed(const Duration(milliseconds: 120));
+    }
+    if (added == 0) return (0, failed);
+
+    final baseText = await loadText(book);
+    final newText = '$baseText$sb';
+    if (kIsWeb) {
+      await _prefs.setString('text_${book.id}', newText);
+    } else {
+      final dir = await _booksDir();
+      await File('${dir.path}/${book.id}.txt')
+          .writeAsString(newText, flush: true);
+    }
+    _textCache[book.id] = newText;
+    book.chapterTitles = [...titles, ...newTitles];
+    book.chapterStarts = [...starts, ...newStarts];
+    book.chapterUrls = [...knownUrls, ...newUrls];
+    book.totalChars = newText.length;
+    await _saveBooks();
+    revision.value++;
+    return (added, failed);
   }
 
   /// 取章节表：优先用导入时存好的，没有（老数据）就现算并回写

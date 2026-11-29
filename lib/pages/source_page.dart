@@ -104,7 +104,7 @@ class _SourcePageState extends State<SourcePage> {
       SourceBookItem item, String author, List<SourceChapter> chapters) async {
     var cancel = false;
     final progress = ValueNotifier<(int, int, int)>((0, chapters.length, 0));
-    final buffer = <(String, String)>[];
+    final buffer = <(String, String, String)>[];
 
     showDialog(
       context: context,
@@ -143,7 +143,11 @@ class _SourcePageState extends State<SourcePage> {
       try {
         final content = await _adapter.chapterContent(ch.url);
         if (content.trim().isEmpty) throw Exception('空内容');
-        buffer.add((ch.title.isEmpty ? '第 ${i + 1} 章' : ch.title, content));
+        buffer.add((
+          ch.title.isEmpty ? '第 ${i + 1} 章' : ch.title,
+          ch.url,
+          content
+        ));
       } catch (_) {
         failed++;
       }
@@ -163,7 +167,10 @@ class _SourcePageState extends State<SourcePage> {
     }
     try {
       await Store.instance.addSourceBook(
-          title: item.title, author: author, chapters: buffer);
+          title: item.title,
+          author: author,
+          sourceBookId: item.bookId,
+          chapters: buffer);
       if (mounted) {
         showToast(
             context,

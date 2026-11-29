@@ -152,6 +152,15 @@ class BookSourceAdapter {
     return out;
   }
 
+  /// 章节 URL 对比：挑出本地还没有的新章节（保序）
+  static List<SourceChapter> freshChapters(
+      List<SourceChapter> all, Set<String> knownUrls) {
+    return [
+      for (final c in all)
+        if (!knownUrls.contains(c.url)) c
+    ];
+  }
+
   /// 抓一章正文：去掉 HTML、<br> 转换行、清站名水印
   Future<String> chapterContent(String url) async {
     final doc = await _get(url);

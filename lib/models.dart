@@ -12,6 +12,8 @@ class Book {
   String? chapterTitle; // 上次读到的章节名（书架展示用）
   List<String>? chapterTitles; // 导入时预解析的章节表
   List<int>? chapterStarts;
+  String? sourceBookId; // 书源里的书 ID（用于检查更新）
+  List<String>? chapterUrls; // 与章节表平行的章节 URL
   int lastReadAt;
   int chapterIndex; // 上次读到的章节
   int charOffset; // 章节内字符偏移
@@ -27,6 +29,8 @@ class Book {
     this.chapterTitle,
     this.chapterTitles,
     this.chapterStarts,
+    this.sourceBookId,
+    this.chapterUrls,
     this.chapterIndex = 0,
     this.charOffset = 0,
     this.absOffset = 0,
@@ -43,6 +47,8 @@ class Book {
         'chapterTitle': chapterTitle,
         'chapterTitles': chapterTitles,
         'chapterStarts': chapterStarts,
+        'sourceBookId': sourceBookId,
+        'chapterUrls': chapterUrls,
         'addedAt': addedAt,
         'lastReadAt': lastReadAt,
         'chapterIndex': chapterIndex,
@@ -58,6 +64,8 @@ class Book {
         chapterTitle: j['chapterTitle'] as String?,
         chapterTitles: (j['chapterTitles'] as List?)?.cast<String>(),
         chapterStarts: (j['chapterStarts'] as List?)?.cast<int>(),
+        sourceBookId: j['sourceBookId'] as String?,
+        chapterUrls: (j['chapterUrls'] as List?)?.cast<String>(),
         addedAt: j['addedAt'] as int,
         lastReadAt: j['lastReadAt'] as int,
         chapterIndex: j['chapterIndex'] as int? ?? 0,

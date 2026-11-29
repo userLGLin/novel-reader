@@ -65,12 +65,14 @@ class BookRow extends StatelessWidget {
   final Book book;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
+  final VoidCallback? onRefresh; // 仅书源书：检查更新
   final bool compact;
   const BookRow({
     super.key,
     required this.book,
     required this.onTap,
     this.onLongPress,
+    this.onRefresh,
     this.compact = false,
   });
 
@@ -199,6 +201,12 @@ class BookRow extends StatelessWidget {
                 ),
               ),
             ),
+            if (onRefresh != null)
+              IconButton(
+                icon: const Icon(Icons.refresh, size: 20, color: Colors.grey),
+                tooltip: '检查更新',
+                onPressed: onRefresh,
+              ),
           ],
         ),
       ),
@@ -251,6 +259,70 @@ class _BookshelfPageState extends State<BookshelfPage> {
         .push(MaterialPageRoute(builder: (_) => ReaderPage(book: book)));
   }
 
+  /// 书源书：检查更新，只下载新增章节
+  Future<void> _checkUpdate(Book book) async {
+    var cancel = false;
+    var dialogOpen = false;
+    final progress = ValueNotifier<(int, int)>((0, 0));
+    void openProgress(int total) {
+      dialogOpen = true;
+      showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => AlertDialog(
+          title: Text('检查更新《${book.title}》',
+              maxLines: 1, overflow: TextOverflow.ellipsis),
+          content: ValueListenableBuilder<(int, int)>(
+            valueListenable: progress,
+            builder: (_, v, __) => Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('发现 ${v.$2} 章新章节，正在下载…',
+                    style: const TextStyle(fontSize: 13)),
+                const SizedBox(height: 10),
+                LinearProgressIndicator(
+                    value: v.$2 > 0 ? v.$1 / v.$2 : null),
+                const SizedBox(height: 8),
+                Text('第 ${v.$1} / ${v.$2} 章',
+                    style:
+                        const TextStyle(fontSize: 12, color: Colors.grey)),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => cancel = true, child: const Text('取消')),
+          ],
+        ),
+      );
+    }
+
+    try {
+      final (added, failed) = await _store.refreshSourceBook(
+        book,
+        onTotalNew: (total) {
+          if (mounted && total > 0) openProgress(total);
+        },
+        onProgress: (done, total) => progress.value = (done, total),
+        isCancelled: () => cancel,
+      );
+      if (dialogOpen && mounted) Navigator.of(context).pop();
+      if (!mounted) return;
+      if (cancel) {
+        showToast(context, '已取消更新');
+      } else if (added == 0 && failed == 0) {
+        showToast(context, '已经是最新章节');
+      } else {
+        showToast(context,
+            '已更新 $added 章${failed > 0 ? '，失败 $failed 章' : ''}');
+      }
+    } catch (e) {
+      if (dialogOpen && mounted) Navigator.of(context).pop();
+      if (mounted) showToast(context, '检查更新失败：$e');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -293,6 +365,8 @@ class _BookshelfPageState extends State<BookshelfPage> {
                     book: b,
                     onTap: () => _open(b),
                     onLongPress: () => _confirmDelete(b),
+                    onRefresh:
+                        b.sourceBookId != null ? () => _checkUpdate(b) : null,
                   );
                 },
               );
