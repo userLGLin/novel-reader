@@ -35,6 +35,9 @@ class Store {
   int ttsPitchRate = 0; // -500..500
   int ttsVolume = 50; // 0..100
 
+  /// 阅读页屏幕常亮：0=关闭，-1=一直常亮，其余为无操作后保持秒数
+  int wakelockSeconds = 120;
+
   bool get ttsConfigured =>
       ttsAppKey.isNotEmpty &&
       ttsAccessKeyId.isNotEmpty &&
@@ -51,6 +54,7 @@ class Store {
     ttsSpeechRate = _prefs.getInt('ttsSpeechRate') ?? 0;
     ttsPitchRate = _prefs.getInt('ttsPitchRate') ?? 0;
     ttsVolume = _prefs.getInt('ttsVolume') ?? 50;
+    wakelockSeconds = _prefs.getInt('wakelockSeconds') ?? 120;
     final raw = _prefs.getString('books');
     if (raw != null) {
       try {
@@ -90,6 +94,11 @@ class Store {
   Future<void> setThemeIndex(int i) async {
     themeIndex = i.clamp(0, 3);
     await _prefs.setInt('themeIndex', themeIndex);
+  }
+
+  Future<void> setWakelockSeconds(int v) async {
+    wakelockSeconds = v;
+    await _prefs.setInt('wakelockSeconds', wakelockSeconds);
   }
 
   Future<void> setTtsSettings({

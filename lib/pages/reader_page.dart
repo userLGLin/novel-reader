@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../models.dart';
 import '../pagination.dart';
@@ -43,6 +46,8 @@ class _ReaderPageState extends State<ReaderPage> {
   bool _drawerDescending = false;
   ScrollController? _drawerScroll;
   String _drawerScrollKey = '';
+  Timer? _wakelockTimer;
+  bool _wakelockActive = false;
 
   /// 章节分页缓存键前缀（含书名，跨实例复用）
   String _pageKey(int chapter, double w, double h) =>
@@ -56,6 +61,30 @@ class _ReaderPageState extends State<ReaderPage> {
   void initState() {
     super.initState();
     _load();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _applyWakelock());
+  }
+
+  /// 屏幕常亮：无操作超过设定时长后自动释放；任何触摸重新计时
+  void _applyWakelock() {
+    final v = _store.wakelockSeconds;
+    _wakelockTimer?.cancel();
+    if (v == 0) {
+      if (_wakelockActive) {
+        _wakelockActive = false;
+        WakelockPlus.disable();
+      }
+      return;
+    }
+    if (!_wakelockActive) {
+      _wakelockActive = true;
+      WakelockPlus.enable();
+    }
+    if (v > 0) {
+      _wakelockTimer = Timer(Duration(seconds: v), () {
+        _wakelockActive = false;
+        WakelockPlus.disable();
+      });
+    }
   }
 
   Future<void> _load() async {
@@ -230,6 +259,7 @@ class _ReaderPageState extends State<ReaderPage> {
   }
 
   void _onPageChanged(int idx) {
+    _applyWakelock();
     setState(() {
       _currentPage = idx;
       _menuVisible = false;
@@ -308,6 +338,7 @@ class _ReaderPageState extends State<ReaderPage> {
   }
 
   void _onTapUp(TapUpDetails d, double width) {
+    _applyWakelock();
     final x = d.localPosition.dx;
     if (x < width / 3) {
       _prevPage();
@@ -338,6 +369,8 @@ class _ReaderPageState extends State<ReaderPage> {
   @override
   void dispose() {
     _prefetcher = null;
+    _wakelockTimer?.cancel();
+    if (_wakelockActive) WakelockPlus.disable();
     _drawerScroll?.dispose();
     _tts?.dispose();
     _controller.dispose();

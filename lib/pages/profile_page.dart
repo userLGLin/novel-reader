@@ -230,6 +230,32 @@ class _ProfilePageState extends State<ProfilePage> {
                   ],
                 ),
                 const SizedBox(height: 10),
+                Row(
+                  children: [
+                    const Text('屏幕常亮',
+                        style: TextStyle(fontSize: 14)),
+                    const Spacer(),
+                    DropdownButton<int>(
+                      value: _store.wakelockSeconds,
+                      underline: const SizedBox(),
+                      style:
+                          const TextStyle(fontSize: 13, color: Colors.black87),
+                      items: const [
+                        DropdownMenuItem(value: 0, child: Text('关闭')),
+                        DropdownMenuItem(value: 60, child: Text('1 分钟')),
+                        DropdownMenuItem(value: 120, child: Text('2 分钟')),
+                        DropdownMenuItem(value: 300, child: Text('5 分钟')),
+                        DropdownMenuItem(value: -1, child: Text('一直常亮')),
+                      ],
+                      onChanged: (v) async {
+                        if (v == null) return;
+                        await _store.setWakelockSeconds(v);
+                        setState(() {});
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(12),
