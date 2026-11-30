@@ -16,29 +16,44 @@ class TtsSegment {
   const TtsSegment(this.text, this.start, this.end);
 }
 
-/// 按句读切分待朗读文本，单段不超过 240 字（阿里云单次约 300 字上限）
+/// 按句读切分待朗读文本，单段不超过 240 字（阿里云单次约 300 字上限）。
+/// 切分时将紧跟标点的右引号/右括号并入本句；纯符号碎片不成段，
+/// 避免出现只有 "”" 的句子导致合成失败。
 List<TtsSegment> buildTtsSegments(String content) {
   final segments = <TtsSegment>[];
   const splitChars = '。！？…；;\n';
-  var start = 0;
-  var i = 0;
-  void flush(int end) {
-    if (end <= start) return;
-    final text = content.substring(start, end).trim();
-    if (text.isNotEmpty) segments.add(TtsSegment(text, start, end));
-    start = end;
+  const closingChars = '”’」』"\'）)】》';
+
+  bool speakable(String s) => s.runes.any((r) =>
+      (r >= 0x4E00 && r <= 0x9FFF) ||
+      (r >= 0x30 && r <= 0x39) ||
+      (r >= 0x41 && r <= 0x5A) ||
+      (r >= 0x61 && r <= 0x7A));
+
+  void emit(int from, int to) {
+    final text = content.substring(from, to).trim();
+    if (text.isNotEmpty && speakable(text)) {
+      segments.add(TtsSegment(text, from, to));
+    }
   }
 
+  var start = 0;
+  var i = 0;
   while (i < content.length) {
     final c = content[i];
-    if (splitChars.contains(c)) {
-      flush(i + 1);
-    } else if (i + 1 - start >= 240) {
-      flush(i + 1);
+    if (splitChars.contains(c) || i + 1 - start >= 240) {
+      var end = i + 1;
+      while (end < content.length && closingChars.contains(content[end])) {
+        end++;
+      }
+      emit(start, end);
+      start = end;
+      i = end;
+      continue;
     }
     i++;
   }
-  flush(content.length);
+  emit(start, content.length);
   return segments;
 }
 
@@ -162,32 +177,42 @@ class TtsController {
     }
   }
 
-  /// 在空闲播放器上播放第 index 句（若已预装则直接接力）
+  /// 在空闲播放器上播放第 index 句（若已预装则直接接力）。
+/// 合成失败的句子自动跳过，不中断整段朗读。
   Future<bool> _playAt(int index) async {
     if (!_playing) return false;
-    onProgress?.call(index, _segments.length);
-    final usePrepared = _preparedIndex == index;
-    final player = _players[1 - _active];
-    try {
-      if (!usePrepared) {
-        final path = await _ensureFile(index);
-        if (!_playing) return false;
-        await player.setAudioSource(AudioSource.file(path));
+    var i = index;
+    while (i < _segments.length && _playing) {
+      onProgress?.call(i, _segments.length);
+      final usePrepared = _preparedIndex == i;
+      final player = _players[1 - _active];
+      try {
+        if (!usePrepared) {
+          final path = await _ensureFile(i);
+          if (!_playing) return false;
+          await player.setAudioSource(AudioSource.file(path));
+        }
+        await player.setSpeed(_speed);
+        _index = i;
+        // 关键：先切换“当前播放器”指针，再开始播放。
+        // just_audio 的 play() Future 在播放结束才完成，不能放在指针切换之前 await。
+        _active = 1 - _active;
+        _preparedIndex = null;
+        player.play().catchError((_) {});
+        _tryPrepareNext();
+        return true;
+      } catch (_) {
+        // 该句合成失败：跳过继续下一句
+        _preparedIndex = null;
+        i++;
       }
-      await player.setSpeed(_speed);
-      // 关键：先切换“当前播放器”指针，再开始播放。
-      // just_audio 的 play() Future 在播放结束才完成，不能放在指针切换之前 await。
-      _active = 1 - _active;
-      _preparedIndex = null;
-      player.play().catchError((_) {});
-      _tryPrepareNext();
-      return true;
-    } catch (e) {
+    }
+    if (_playing) {
       _playing = false;
       _cleanupTemp();
-      onError?.call('播放失败：${e.toString().replaceFirst('Exception: ', '')}');
-      return false;
+      onFinished?.call();
     }
+    return false;
   }
 
   /// 把下一句装进空闲播放器，实现读完即接力

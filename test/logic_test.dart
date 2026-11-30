@@ -178,5 +178,21 @@ void main() {
       expect(segs.length, 2);
       expect(segs[1].text, '第二句。');
     });
+
+    test('右引号并入本句，不产生纯引号碎片', () {
+      const text = '他说：“不去？”\n她说好。';
+      final segs = buildTtsSegments(text);
+      expect(segs.length, 2);
+      expect(segs[0].text, '他说：“不去？”');
+      expect(segs[1].text, '她说好。');
+    });
+
+    test('单独一行的右引号不成段', () {
+      const text = '甲说好。\n”\n乙说好。';
+      final segs = buildTtsSegments(text);
+      expect(segs.length, 2);
+      expect(segs[0].text, '甲说好。');
+      expect(segs[1].text, '乙说好。');
+    });
   });
 }
