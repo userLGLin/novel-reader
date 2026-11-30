@@ -75,6 +75,7 @@ class TtsController {
   /// 空闲播放器是否已装好下一句
   int? _preparedIndex;
   bool _preparing = false;
+  bool _advancing = false;
 
   Timer? _sleepTimer;
   Duration? _sleepRemaining;
@@ -143,17 +144,22 @@ class TtsController {
   }
 
   Future<void> _advance() async {
-    if (!_playing || _paused) return;
-    _index++;
-    if (_index >= _segments.length) {
-      _playing = false;
-      _cleanupTemp();
-      onFinished?.call();
-      return;
+    if (_advancing || !_playing || _paused) return;
+    _advancing = true;
+    try {
+      _index++;
+      if (_index >= _segments.length) {
+        _playing = false;
+        _cleanupTemp();
+        onFinished?.call();
+        return;
+      }
+      final ok = await _playAt(_index);
+      if (!ok) return;
+      _fillTo(_index + _ahead - 1);
+    } finally {
+      _advancing = false;
     }
-    final ok = await _playAt(_index);
-    if (!ok) return;
-    _fillTo(_index + _ahead - 1);
   }
 
   /// 在空闲播放器上播放第 index 句（若已预装则直接接力）
@@ -169,9 +175,11 @@ class TtsController {
         await player.setAudioSource(AudioSource.file(path));
       }
       await player.setSpeed(_speed);
-      await player.play();
+      // 关键：先切换“当前播放器”指针，再开始播放。
+      // just_audio 的 play() Future 在播放结束才完成，不能放在指针切换之前 await。
       _active = 1 - _active;
       _preparedIndex = null;
+      player.play().catchError((_) {});
       _tryPrepareNext();
       return true;
     } catch (e) {
@@ -293,7 +301,8 @@ class TtsController {
     if (!_playing) return;
     _paused = false;
     try {
-      await _players[_active].play();
+      // 不 await：just_audio 的 play() 在播放结束才完成，等待会卡住调用方
+      _players[_active].play().catchError((_) {});
     } catch (_) {}
   }
 
