@@ -4,31 +4,20 @@ import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
 
+import 'source_base.dart';
+
+export 'source_base.dart';
+
 /// yuedusk 书源适配器：
 /// 搜索（.c_row）→ 详情（og:novel 元信息）→ 目录（ul.chapters）→ 正文（#clickeye_content）
 /// 注意：该站要求浏览器风格请求头，缺 Accept/Accept-Language 会被直接重置连接。
-class SourceBookItem {
-  final String bookId;
-  final String title;
-  final String author;
-  final String kind;
-  final String latestChapter;
-  const SourceBookItem({
-    required this.bookId,
-    required this.title,
-    this.author = '',
-    this.kind = '',
-    this.latestChapter = '',
-  });
-}
+class BookSourceAdapter implements SourceAdapter {
+  @override
+  String get id => 'yuedusk';
 
-class SourceChapter {
-  final String title;
-  final String url;
-  const SourceChapter(this.title, this.url);
-}
+  @override
+  bool get supportsSearch => true;
 
-class BookSourceAdapter {
   /// 站点换域名时只需要改这里
   static const baseUrl = 'http://www.yeudusk.com';
 
@@ -70,6 +59,7 @@ class BookSourceAdapter {
   }
 
   /// 搜索：返回搜索结果列表
+  @override
   Future<List<SourceBookItem>> search(String keyword) async {
     final doc = await _get(
         '$baseUrl/modules/article/search.php?q=${Uri.encodeQueryComponent(keyword)}');
@@ -114,6 +104,7 @@ class BookSourceAdapter {
   }
 
   /// 取目录页地址（og:novel:read_url，缺失时找 /html/ 后缀的链接）
+  @override
   Future<String> tocUrl(String bookId) async {
     final doc = await _get('$baseUrl/book/$bookId/');
     final meta = doc.querySelector('meta[property="og:novel:read_url"]');
@@ -128,14 +119,25 @@ class BookSourceAdapter {
     throw Exception('未找到目录地址');
   }
 
-  /// 取书籍作者（详情页元信息）
-  Future<String> bookAuthor(String bookId) async {
+  /// 取书籍标题与作者（详情页元信息）
+  @override
+  Future<(String, String)> bookInfo(String bookId) async {
     final doc = await _get('$baseUrl/book/$bookId/');
-    final meta = doc.querySelector('meta[property="og:novel:author"]');
-    return meta?.attributes['content']?.trim() ?? '';
+    final t = doc
+            .querySelector('meta[property="og:novel:book_name"]')
+            ?.attributes['content']
+            ?.trim() ??
+        '';
+    final a = doc
+            .querySelector('meta[property="og:novel:author"]')
+            ?.attributes['content']
+            ?.trim() ??
+        '';
+    return (t, a);
   }
 
   /// 章节列表（去重、保序）
+  @override
   Future<List<SourceChapter>> chapters(String toc) async {
     final doc = await _get(toc);
     var links = doc.querySelectorAll('ul.chapters li a');
@@ -152,17 +154,9 @@ class BookSourceAdapter {
     return out;
   }
 
-  /// 章节 URL 对比：挑出本地还没有的新章节（保序）
-  static List<SourceChapter> freshChapters(
-      List<SourceChapter> all, Set<String> knownUrls) {
-    return [
-      for (final c in all)
-        if (!knownUrls.contains(c.url)) c
-    ];
-  }
-
-  /// 抓一章正文：去掉 HTML、<br> 转换行、清站名水印
-  Future<String> chapterContent(String url) async {
+  /// 抓一章正文：去掉 HTML、<br> 转换行、清站名水印；该站标题沿用目录标题
+  @override
+  Future<(String, String)> fetchChapter(String url) async {
     final doc = await _get(url);
     final node = doc.querySelector('#clickeye_content');
     if (node == null) throw Exception('未找到正文节点');
@@ -179,6 +173,15 @@ class BookSourceAdapter {
         .map((l) => l.replaceAll('\u00A0', ' ').trim())
         .where((l) => l.isNotEmpty)
         .toList();
-    return lines.join('\n');
+    return ('', lines.join('\n'));
+  }
+
+  /// 章节 URL 对比：挑出本地还没有的新章节（保序）
+  static List<SourceChapter> freshChapters(
+      List<SourceChapter> all, Set<String> knownUrls) {
+    return [
+      for (final c in all)
+        if (!knownUrls.contains(c.url)) c
+    ];
   }
 }

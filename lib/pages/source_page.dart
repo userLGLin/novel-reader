@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../import_action.dart';
+import '../source/kankeshuzhai_source.dart';
+import '../source/registry.dart';
+import '../source/source_base.dart';
 import '../source/yuedusk_source.dart';
 import '../store.dart';
 import 'bookshelf_page.dart';
@@ -15,7 +18,8 @@ class SourcePage extends StatefulWidget {
 
 class _SourcePageState extends State<SourcePage> {
   final _kw = TextEditingController();
-  final _adapter = BookSourceAdapter();
+  final _link = TextEditingController();
+  final _adapter = BookSourceAdapter(); // yuedusk 搜索
   List<SourceBookItem>? _results;
   bool _searching = false;
 
@@ -25,6 +29,7 @@ class _SourcePageState extends State<SourcePage> {
   @override
   void dispose() {
     _kw.dispose();
+    _link.dispose();
     super.dispose();
   }
 
@@ -48,27 +53,70 @@ class _SourcePageState extends State<SourcePage> {
     }
   }
 
-  Future<void> _openBook(SourceBookItem item) async {
+  /// 粘贴 kankeshuzhai 书籍链接/ID 直接添加
+  Future<void> _openByLink() async {
+    final input = _link.text.trim();
+    if (input.isEmpty) return;
+    final id = KankeshuzhaiAdapter.parseBookId(input);
+    if (id == null) {
+      showToast(context, '无法识别链接，请粘贴 kankeshuzhai.com 的书籍链接');
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    final adapter = adapterFor('kankeshuzhai');
+    _showLoading('正在获取书籍信息…');
+    String title = '';
+    String author = '';
+    List<SourceChapter> chapters;
+    try {
+      final (t, a) = await adapter.bookInfo(id);
+      title = t.isEmpty ? id : t;
+      author = a;
+      final toc = await adapter.tocUrl(id);
+      chapters = await adapter.chapters(toc);
+      if (chapters.isEmpty) throw Exception('目录为空');
+    } catch (e) {
+      if (mounted) {
+        Navigator.pop(context);
+        showToast(context, '获取书籍失败：$e');
+      }
+      return;
+    }
+    if (!mounted) return;
+    Navigator.pop(context);
+    _confirmAndAdd(title, author, id, 'kankeshuzhai', chapters);
+  }
+
+  void _showLoading(String text) {
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (_) => const AlertDialog(
+      builder: (_) => AlertDialog(
         content: Row(
           children: [
-            SizedBox(
+            const SizedBox(
                 width: 22,
                 height: 22,
                 child: CircularProgressIndicator(strokeWidth: 2.5)),
-            SizedBox(width: 16),
-            Text('正在获取目录…'),
+            const SizedBox(width: 16),
+            Expanded(child: Text(text)),
           ],
         ),
       ),
     );
+  }
+
+  Future<void> _openBook(SourceBookItem item) async {
+    _showLoading('正在获取目录…');
+    String title = item.title;
     String author = item.author;
     List<SourceChapter> chapters;
     try {
-      if (author.isEmpty) author = await _adapter.bookAuthor(item.bookId);
+      if (author.isEmpty || title.isEmpty) {
+        final (t, a) = await _adapter.bookInfo(item.bookId);
+        if (title.isEmpty) title = t;
+        if (author.isEmpty) author = a;
+      }
       final toc = await _adapter.tocUrl(item.bookId);
       chapters = await _adapter.chapters(toc);
       if (chapters.isEmpty) throw Exception('目录为空');
@@ -81,11 +129,16 @@ class _SourcePageState extends State<SourcePage> {
     }
     if (!mounted) return;
     Navigator.pop(context);
+    _confirmAndAdd(title, author, item.bookId, 'yuedusk', chapters);
+  }
 
+  Future<void> _confirmAndAdd(String title, String author, String bookId,
+      String sourceName, List<SourceChapter> chapters) async {
+    if (!mounted) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(item.title),
+        title: Text(title),
         content: Text(
             '作者：${author.isEmpty ? '未知' : author}\n'
             '共 ${chapters.length} 章\n\n'
@@ -105,27 +158,13 @@ class _SourcePageState extends State<SourcePage> {
     );
     if (ok != true || !mounted) return;
 
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => AlertDialog(
-        content: Row(
-          children: [
-            const SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(strokeWidth: 2.5)),
-            const SizedBox(width: 16),
-            Expanded(child: Text('正在缓存前 $_initialCache 章…')),
-          ],
-        ),
-      ),
-    );
+    _showLoading('正在缓存前 $_initialCache 章…');
     try {
       final book = await Store.instance.addSourceBook(
-        title: item.title,
+        title: title,
         author: author,
-        sourceBookId: item.bookId,
+        sourceBookId: bookId,
+        sourceName: sourceName,
         chapters: chapters,
       );
       await Store.instance.waitCached(book, _initialCache);
@@ -180,11 +219,38 @@ class _SourcePageState extends State<SourcePage> {
               ],
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 2, 16, 2),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _link,
+                    style: const TextStyle(fontSize: 13),
+                    decoration: InputDecoration(
+                      hintText: '粘贴 kankeshuzhai 书籍链接',
+                      hintStyle: const TextStyle(fontSize: 12),
+                      isDense: true,
+                      prefixIcon: const Icon(Icons.link, size: 18),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton(
+                  onPressed: _openByLink,
+                  child: const Text('链接添加'),
+                ),
+              ],
+            ),
+          ),
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 16),
             child: Align(
               alignment: Alignment.centerLeft,
-              child: Text('第三方书源 · 来自 yeudusk.com，仅供个人阅读',
+              child: Text('搜索走 yeudusk.com；粘贴链接走 kankeshuzhai.com · 仅供个人阅读',
                   style: TextStyle(fontSize: 11, color: Colors.grey)),
             ),
           ),
@@ -206,7 +272,7 @@ class _SourcePageState extends State<SourcePage> {
           children: [
             Icon(Icons.travel_explore, size: 48, color: Colors.grey),
             SizedBox(height: 12),
-            Text('搜索网络书源',
+            Text('搜索网络书源，或粘贴链接添加',
                 style: TextStyle(fontSize: 15, color: Colors.grey)),
             SizedBox(height: 6),
             Text('加入书架秒进阅读，后台自动缓存全书',

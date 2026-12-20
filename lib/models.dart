@@ -13,6 +13,7 @@ class Book {
   List<String>? chapterTitles; // 导入时预解析的章节表
   List<int>? chapterStarts;
   String? sourceBookId; // 书源里的书 ID（用于检查更新）
+  String? sourceName; // 书源标识（yuedusk / kankeshuzhai，空=旧书默认 yuedusk）
   List<String>? chapterUrls; // 与章节表平行的章节 URL
   List<int>? chapterLengths; // 与章节表平行的正文字数（0=未下载）
   int lastReadAt;
@@ -31,6 +32,7 @@ class Book {
     this.chapterTitles,
     this.chapterStarts,
     this.sourceBookId,
+    this.sourceName,
     this.chapterUrls,
     this.chapterLengths,
     this.chapterIndex = 0,
@@ -83,6 +85,7 @@ class Book {
         'chapterTitles': chapterTitles,
         'chapterStarts': chapterStarts,
         'sourceBookId': sourceBookId,
+        'sourceName': sourceName,
         'chapterUrls': chapterUrls,
         'chapterLengths': chapterLengths,
         'addedAt': addedAt,
@@ -101,6 +104,7 @@ class Book {
         chapterTitles: (j['chapterTitles'] as List?)?.cast<String>(),
         chapterStarts: (j['chapterStarts'] as List?)?.cast<int>(),
         sourceBookId: j['sourceBookId'] as String?,
+        sourceName: j['sourceName'] as String?,
         chapterUrls: (j['chapterUrls'] as List?)?.cast<String>(),
         chapterLengths: (j['chapterLengths'] as List?)?.cast<int>(),
         addedAt: j['addedAt'] as int,

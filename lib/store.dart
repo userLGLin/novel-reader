@@ -6,7 +6,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'models.dart';
-import 'source/yuedusk_source.dart';
+import 'source/registry.dart';
+import 'source/source_base.dart';
 
 /// 本地存储：书籍元数据/设置放 SharedPreferences；
 /// 正文在移动端存应用 Documents 目录的文件，Web 预览时存 prefs（仅供调试）。
@@ -177,6 +178,7 @@ class Store {
     required String title,
     String? author,
     required String sourceBookId,
+    String? sourceName,
     required List<SourceChapter> chapters,
   }) async {
     final id = DateTime.now().millisecondsSinceEpoch.toString();
@@ -194,6 +196,8 @@ class Store {
       author: (author == null || author.isEmpty) ? null : author,
       chapterTitles: [for (final c in chapters) c.title],
       chapterStarts: List<int>.filled(chapters.length, -1, growable: true),
+      sourceBookId: sourceBookId,
+      sourceName: sourceName,
       chapterUrls: [for (final c in chapters) c.url],
       chapterLengths: List<int>.filled(chapters.length, 0, growable: true),
       addedAt: now,
@@ -223,7 +227,7 @@ class Store {
   Future<void> _runJob(_DownloadJob job) async {
     if (job.running) return;
     job.running = true;
-    final adapter = BookSourceAdapter();
+    final adapter = adapterFor(job.book.sourceName);
     try {
       while (!job.cancelled) {
         final book = job.book;
@@ -245,9 +249,10 @@ class Store {
         var ok = false;
         for (var attempt = 0; attempt < 2 && !ok && !job.cancelled; attempt++) {
           try {
-            final content = await adapter.chapterContent(ch.url);
+            final (fetchedTitle, content) = await adapter.fetchChapter(ch.url);
             if (content.trim().isEmpty) throw Exception('空内容');
-            await _appendChapter(book, target, ch.title, content);
+            await _appendChapter(book, target,
+                fetchedTitle.isNotEmpty ? fetchedTitle : ch.title, content);
             ok = true;
           } catch (_) {
             await Future.delayed(const Duration(milliseconds: 300));
@@ -366,10 +371,13 @@ class Store {
     if (titles == null || urls == null || starts == null || lengths == null) {
       throw Exception('这本书缺少更新信息，请重新下载');
     }
-    final adapter = BookSourceAdapter();
+    final adapter = adapterFor(book.sourceName);
     final toc = await adapter.tocUrl(bookId);
     final all = await adapter.chapters(toc);
-    final fresh = BookSourceAdapter.freshChapters(all, urls.toSet());
+    final fresh = [
+      for (final c in all)
+        if (!urls.contains(c.url)) c
+    ];
     for (final ch in fresh) {
       titles.add(ch.title);
       urls.add(ch.url);
