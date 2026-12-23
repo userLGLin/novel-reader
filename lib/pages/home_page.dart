@@ -1,10 +1,12 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart' show Scaffold;
 
-import 'bookshelf_page.dart';
-import 'discover_page.dart';
+import 'music_page.dart';
+import 'novels_page.dart';
 import 'profile_page.dart';
-import 'source_page.dart';
+import 'videos_page.dart';
 
+/// 底部四栏（仅图标）：小说 / 音乐 / 影视 / 我的
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
 
@@ -16,45 +18,42 @@ class _HomePageState extends State<HomePage> {
   int _index = 0;
 
   static const _pages = [
-    BookshelfPage(),
-    DiscoverPage(),
-    SourcePage(),
+    NovelsPage(),
+    MusicPage(),
+    VideosPage(),
     ProfilePage(),
   ];
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: const Color(0xFFF2F2F7),
       body: IndexedStack(index: _index, children: _pages),
-      bottomNavigationBar: BottomNavigationBar(
+      bottomNavigationBar: CupertinoTabBar(
         currentIndex: _index,
         onTap: (i) => setState(() => _index = i),
-        type: BottomNavigationBarType.fixed,
-        backgroundColor: Colors.white,
-        selectedItemColor: const Color(0xFFE53935),
-        unselectedItemColor: const Color(0xFF9E9E9E),
-        selectedFontSize: 11,
-        unselectedFontSize: 11,
+        activeColor: const Color(0xFF007AFF),
+        inactiveColor: const Color(0xFF8E8E93),
+        backgroundColor: const Color(0xF2FFFFFF),
+        border: const Border(
+          top: BorderSide(color: Color(0xFFC6C6C8), width: 0.4),
+        ),
         items: const [
           BottomNavigationBarItem(
-            icon: Icon(Icons.collections_bookmark_outlined),
-            activeIcon: Icon(Icons.collections_bookmark),
-            label: '书架',
+            icon: Icon(CupertinoIcons.book),
+            activeIcon: Icon(CupertinoIcons.book),
           ),
           BottomNavigationBarItem(
-            icon: Icon(Icons.explore_outlined),
-            activeIcon: Icon(Icons.explore),
-            label: '发现',
+            icon: Icon(CupertinoIcons.music_note),
+            activeIcon: Icon(CupertinoIcons.music_note),
           ),
           BottomNavigationBarItem(
-            icon: Icon(Icons.rss_feed_outlined),
-            activeIcon: Icon(Icons.rss_feed),
-            label: '书源',
+            icon: Icon(CupertinoIcons.play_rectangle),
+            activeIcon: Icon(CupertinoIcons.play_rectangle),
           ),
           BottomNavigationBarItem(
-            icon: Icon(Icons.person_outline),
-            activeIcon: Icon(Icons.person),
-            label: '我的',
+            icon: Icon(CupertinoIcons.person),
+            activeIcon: Icon(CupertinoIcons.person_fill),
           ),
         ],
       ),

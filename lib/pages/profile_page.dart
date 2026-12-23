@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../import_action.dart';
@@ -33,9 +33,9 @@ class _ProfilePageState extends State<ProfilePage> {
       TextEditingController(text: '${_store.ttsVolume}');
   bool _secretVisible = false;
   bool _testing = false;
+  AudioPlayer? _testPlayer;
   bool _readingExpanded = false;
   bool _ttsExpanded = false;
-  AudioPlayer? _testPlayer;
 
   @override
   void dispose() {
@@ -65,7 +65,9 @@ class _ProfilePageState extends State<ProfilePage> {
   Future<void> _testTts() async {
     await _saveTts();
     if (!_store.ttsConfigured) {
-      if (mounted) showToast(context, '请先填写 AppKey / AccessKeyId / AccessKeySecret');
+      if (mounted) {
+        showToast(context, '请先填写 AppKey / AccessKeyId / AccessKeySecret');
+      }
       return;
     }
     setState(() => _testing = true);
@@ -94,284 +96,451 @@ class _ProfilePageState extends State<ProfilePage> {
     }
   }
 
-  Widget _ttsField(String label, TextEditingController c,
-      {bool secret = false}) {
-    return TextField(
-      controller: c,
-      obscureText: secret && !_secretVisible,
-      style: const TextStyle(fontSize: 13),
-      decoration: InputDecoration(
-        labelText: label,
-        isDense: true,
-        suffixIcon: secret
-            ? IconButton(
-                icon: Icon(
-                    _secretVisible ? Icons.visibility_off : Icons.visibility,
-                    size: 18),
-                onPressed: () =>
-                    setState(() => _secretVisible = !_secretVisible),
-              )
-            : null,
-        border: const OutlineInputBorder(),
-      ),
-    );
+  String _wakelockLabel(int v) {
+    if (v == 0) return '关闭';
+    if (v < 0) return '一直常亮';
+    if (v % 60 == 0) return '${v ~/ 60} 分钟';
+    return '$v 秒';
   }
 
-  Widget _ttsNumField(String label, TextEditingController c) {
-    return TextField(
-      controller: c,
-      keyboardType: TextInputType.numberWithOptions(signed: true),
-      style: const TextStyle(fontSize: 13),
-      decoration: InputDecoration(
-        labelText: label,
-        labelStyle: const TextStyle(fontSize: 10),
-        isDense: true,
-        border: const OutlineInputBorder(),
-      ),
-    );
-  }
-
-  Widget _sectionHeader(String title, bool expanded, VoidCallback onTap) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Row(
-          children: [
-            Text(title,
-                style: const TextStyle(
-                    fontSize: 14, fontWeight: FontWeight.w600)),
-            const Spacer(),
-            Icon(expanded ? Icons.expand_less : Icons.expand_more,
-                size: 20, color: Colors.grey),
-          ],
+  void _pickWakelock() {
+    const options = [
+      ('关闭', 0),
+      ('1 分钟', 60),
+      ('2 分钟', 120),
+      ('5 分钟', 300),
+      ('一直常亮', -1),
+    ];
+    showCupertinoModalPopup(
+      context: context,
+      builder: (ctx) => CupertinoActionSheet(
+        title: const Text('屏幕常亮'),
+        message: const Text('最后一次翻页/点击后，屏幕保持常亮多久'),
+        actions: [
+          for (final (label, v) in options)
+            CupertinoActionSheetAction(
+              onPressed: () async {
+                Navigator.pop(ctx);
+                await _store.setWakelockSeconds(v);
+                if (mounted) setState(() {});
+              },
+              child: Text(label),
+            ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          isDefaultAction: true,
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('取消'),
         ),
       ),
+    );
+  }
+
+  Widget _card(String title, bool expanded, VoidCallback onToggle,
+      Widget child) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFFFFF),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onToggle,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 13, 14, 13),
+              child: Row(
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF000000),
+                      decoration: TextDecoration.none,
+                    ),
+                  ),
+                  const Spacer(),
+                  Icon(expanded ? CupertinoIcons.chevron_down :
+                      CupertinoIcons.chevron_right,
+                      size: 14, color: const Color(0xFFC7C7CC)),
+                ],
+              ),
+            ),
+          ),
+          if (expanded) ...[
+            const Padding(
+              padding: EdgeInsets.only(left: 16, right: 16),
+              child: SizedBox(
+                height: 0.5,
+                child: ColoredBox(color: Color(0xFFE5E5EA)),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+              child: child,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _fieldRow(String label, Widget field) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 12,
+              color: Color(0xFF8E8E93),
+              decoration: TextDecoration.none,
+            ),
+          ),
+          const SizedBox(height: 4),
+          field,
+        ],
+      ),
+    );
+  }
+
+  Widget _input(TextEditingController c,
+      {bool obscure = false, TextInputType? keyboard}) {
+    return CupertinoTextField(
+      controller: c,
+      obscureText: obscure,
+      keyboardType: keyboard,
+      style: const TextStyle(fontSize: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF2F2F7),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      suffix: obscure
+          ? GestureDetector(
+              onTap: () => setState(() => _secretVisible = !_secretVisible),
+              child: Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: Icon(
+                    _secretVisible
+                        ? CupertinoIcons.eye_slash
+                        : CupertinoIcons.eye,
+                    size: 18,
+                    color: const Color(0xFF8E8E93)),
+              ),
+            )
+          : null,
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = readerThemes[_store.themeIndex];
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('我的',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
-        centerTitle: false,
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          _sectionHeader('阅读设置', _readingExpanded,
-              () => setState(() => _readingExpanded = !_readingExpanded)),
-          if (_readingExpanded) ...[
-            const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF7F7F7),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    const Text('字号', style: TextStyle(fontSize: 14)),
-                    const Spacer(),
-                    IconButton(
-                      icon: const Icon(Icons.remove_circle_outline, size: 22),
-                      onPressed: () async {
-                        await _store.setFontSize(_store.fontSize - 2);
-                        setState(() {});
-                      },
-                    ),
-                    SizedBox(
-                      width: 28,
-                      child: Text('${_store.fontSize.round()}',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 14)),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.add_circle_outline, size: 22),
-                      onPressed: () async {
-                        await _store.setFontSize(_store.fontSize + 2);
-                        setState(() {});
-                      },
-                    ),
-                  ],
-                ),
-                Row(
-                  children: [
-                    const Text('背景', style: TextStyle(fontSize: 14)),
-                    const Spacer(),
-                    for (var i = 0; i < readerThemes.length; i++)
-                      GestureDetector(
-                        onTap: () async {
-                          await _store.setThemeIndex(i);
-                          setState(() {});
-                        },
-                        child: Container(
-                          margin: const EdgeInsets.only(left: 12),
-                          width: 30,
-                          height: 30,
+    return CupertinoPageScaffold(
+      backgroundColor: const Color(0xFFF2F2F7),
+      child: CustomScrollView(
+        slivers: [
+          const CupertinoSliverNavigationBar(largeTitle: Text('我的')),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+              child: Column(
+                children: [
+                  _card(
+                    '阅读设置',
+                    _readingExpanded,
+                    () => setState(
+                        () => _readingExpanded = !_readingExpanded),
+                    Column(
+                      children: [
+                        Row(
+                          children: [
+                            const Text(
+                              '字号',
+                              style: TextStyle(
+                                fontSize: 15,
+                                color: Color(0xFF000000),
+                                decoration: TextDecoration.none,
+                              ),
+                            ),
+                            const Spacer(),
+                            CupertinoButton(
+                              padding: EdgeInsets.zero,
+                              minimumSize: const Size(34, 34),
+                              onPressed: () async {
+                                await _store
+                                    .setFontSize(_store.fontSize - 2);
+                                setState(() {});
+                              },
+                              child: const Icon(CupertinoIcons.minus_circle,
+                                  size: 24, color: Color(0xFF007AFF)),
+                            ),
+                            SizedBox(
+                              width: 30,
+                              child: Text(
+                                '${_store.fontSize.round()}',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  color: Color(0xFF000000),
+                                  decoration: TextDecoration.none,
+                                ),
+                              ),
+                            ),
+                            CupertinoButton(
+                              padding: EdgeInsets.zero,
+                              minimumSize: const Size(34, 34),
+                              onPressed: () async {
+                                await _store
+                                    .setFontSize(_store.fontSize + 2);
+                                setState(() {});
+                              },
+                              child: const Icon(CupertinoIcons.plus_circle,
+                                  size: 24, color: Color(0xFF007AFF)),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            const Text(
+                              '背景',
+                              style: TextStyle(
+                                fontSize: 15,
+                                color: Color(0xFF000000),
+                                decoration: TextDecoration.none,
+                              ),
+                            ),
+                            const Spacer(),
+                            for (var i = 0; i < readerThemes.length; i++)
+                              GestureDetector(
+                                onTap: () async {
+                                  await _store.setThemeIndex(i);
+                                  setState(() {});
+                                },
+                                child: Container(
+                                  margin: const EdgeInsets.only(left: 12),
+                                  width: 28,
+                                  height: 28,
+                                  decoration: BoxDecoration(
+                                    color: readerThemes[i].bg,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: i == _store.themeIndex
+                                          ? const Color(0xFF007AFF)
+                                          : const Color(0xFFD1D1D6),
+                                      width: i == _store.themeIndex ? 2 : 1,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: _pickWakelock,
+                          child: Row(
+                            children: [
+                              const Text(
+                                '屏幕常亮',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  color: Color(0xFF000000),
+                                  decoration: TextDecoration.none,
+                                ),
+                              ),
+                              const Spacer(),
+                              Text(
+                                _wakelockLabel(_store.wakelockSeconds),
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  color: Color(0xFF8E8E93),
+                                  decoration: TextDecoration.none,
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              const Icon(CupertinoIcons.chevron_right,
+                                  size: 13, color: Color(0xFFC7C7CC)),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
-                            color: readerThemes[i].bg,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: i == _store.themeIndex
-                                  ? const Color(0xFFE53935)
-                                  : Colors.grey.shade300,
-                              width: i == _store.themeIndex ? 2 : 1,
+                            color: theme.bg,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            '　　夜色渐深，书页翻动的声音轻得几乎听不见。预览效果随字号与背景实时变化。',
+                            style: TextStyle(
+                              fontSize: _store.fontSize,
+                              height: 1.8,
+                              color: theme.fg,
+                              decoration: TextDecoration.none,
                             ),
                           ),
                         ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    const Text('屏幕常亮',
-                        style: TextStyle(fontSize: 14)),
-                    const Spacer(),
-                    DropdownButton<int>(
-                      value: _store.wakelockSeconds,
-                      underline: const SizedBox(),
-                      style:
-                          const TextStyle(fontSize: 13, color: Colors.black87),
-                      items: const [
-                        DropdownMenuItem(value: 0, child: Text('关闭')),
-                        DropdownMenuItem(value: 60, child: Text('1 分钟')),
-                        DropdownMenuItem(value: 120, child: Text('2 分钟')),
-                        DropdownMenuItem(value: 300, child: Text('5 分钟')),
-                        DropdownMenuItem(value: -1, child: Text('一直常亮')),
                       ],
-                      onChanged: (v) async {
-                        if (v == null) return;
-                        await _store.setWakelockSeconds(v);
-                        setState(() {});
-                      },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: theme.bg,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    '　　夜色渐深，书页翻动的声音轻得几乎听不见。预览效果随字号与背景实时变化。',
-                    style: TextStyle(
-                      fontSize: _store.fontSize,
-                      height: 1.8,
-                      color: theme.fg,
                     ),
                   ),
-                ),
-              ],
+                  _card(
+                    '听书引擎（阿里云）',
+                    _ttsExpanded,
+                    () => setState(() => _ttsExpanded = !_ttsExpanded),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _fieldRow('AppKey', _input(_ttsAppKey)),
+                        _fieldRow('AccessKeyId', _input(_ttsAk)),
+                        _fieldRow('AccessKeySecret',
+                            _input(_ttsSk, obscure: true)),
+                        _fieldRow('音色（如 zhifeng_emo / xiaoyun）',
+                            _input(_ttsVoice)),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _fieldRow('语速',
+                                  _input(_ttsRate,
+                                      keyboard: const TextInputType.numberWithOptions(
+                                          signed: true))),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: _fieldRow('音调',
+                                  _input(_ttsPitch,
+                                      keyboard: const TextInputType.numberWithOptions(
+                                          signed: true))),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: _fieldRow('音量',
+                                  _input(_ttsVolume,
+                                      keyboard: const TextInputType.numberWithOptions(
+                                          signed: true))),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: CupertinoButton(
+                                color: const Color(0xFFE5E5EA),
+                                padding: const EdgeInsets.symmetric(
+                                    vertical: 10),
+                                borderRadius: BorderRadius.circular(10),
+                                onPressed: () async {
+                                  await _saveTts();
+                                  if (mounted) showToast(context, '已保存');
+                                },
+                                child: const Text('保存',
+                                    style: TextStyle(
+                                        fontSize: 15,
+                                        color: Color(0xFF007AFF))),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: CupertinoButton(
+                                color: const Color(0xFF007AFF),
+                                disabledColor: const Color(0xFFA9CFF5),
+                                padding: const EdgeInsets.symmetric(
+                                    vertical: 10),
+                                borderRadius: BorderRadius.circular(10),
+                                onPressed: _testing ? null : _testTts,
+                                child: Text(
+                                  _testing ? '测试中…' : '保存并试听',
+                                  style: const TextStyle(
+                                      fontSize: 15,
+                                      color: Color(0xFFFFFFFF)),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        const Text(
+                          '参数仅保存在本机；需在阿里云开通"智能语音交互"服务。阅读页点耳机图标开始听书，当前句高亮、自动翻页，熄屏或切到其他应用会继续播放。',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Color(0xFF8E8E93),
+                            height: 1.5,
+                            decoration: TextDecoration.none,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFFFFF),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: Column(
+                      children: [
+                        _aboutRow(CupertinoIcons.info_circle, '版本', '1.0.0'),
+                        const Padding(
+                          padding: EdgeInsets.only(left: 44),
+                          child: SizedBox(
+                            height: 0.5,
+                            child: ColoredBox(color: Color(0xFFE5E5EA)),
+                          ),
+                        ),
+                        _aboutRow(CupertinoIcons.device_phone_portrait,
+                            '数据存储', '仅保存在本机'),
+                        const Padding(
+                          padding: EdgeInsets.only(left: 44),
+                          child: SizedBox(
+                            height: 0.5,
+                            child: ColoredBox(color: Color(0xFFE5E5EA)),
+                          ),
+                        ),
+                        _aboutRow(CupertinoIcons.chevron_left_slash_chevron_right,
+                            '开源仓库', 'userLGLin/novel-reader'),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-          ],
-          const SizedBox(height: 20),
-          _sectionHeader('听书引擎（阿里云）', _ttsExpanded,
-              () => setState(() => _ttsExpanded = !_ttsExpanded)),
-          if (_ttsExpanded) ...[
-            const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF7F7F7),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _ttsField('AppKey', _ttsAppKey),
-                const SizedBox(height: 10),
-                _ttsField('AccessKeyId', _ttsAk),
-                const SizedBox(height: 10),
-                _ttsField('AccessKeySecret', _ttsSk, secret: true),
-                const SizedBox(height: 10),
-                _ttsField('音色（如 zhifeng_emo / xiaoyun）', _ttsVoice),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(child: _ttsNumField('语速 -500~500', _ttsRate)),
-                    const SizedBox(width: 8),
-                    Expanded(child: _ttsNumField('音调 -500~500', _ttsPitch)),
-                    const SizedBox(width: 8),
-                    Expanded(child: _ttsNumField('音量 0~100', _ttsVolume)),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () async {
-                          await _saveTts();
-                          if (mounted) showToast(context, '已保存');
-                        },
-                        child: const Text('保存'),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: FilledButton(
-                        onPressed: _testing ? null : _testTts,
-                        child: Text(_testing ? '测试中…' : '保存并试听'),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                    '参数仅保存在本机；需在阿里云开通"智能语音交互"服务。阅读页点耳机图标开始听书，从当前页朗读，当前句高亮、自动翻页，一章读完自动接下一章；熄屏或切到其他应用会继续播放，手动停止或倒计时结束才停。',
-                    style: TextStyle(
-                        fontSize: 11, color: Colors.grey, height: 1.5)),
-              ],
+        ],
+      ),
+    );
+  }
+
+  Widget _aboutRow(IconData icon, String title, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: const Color(0xFF007AFF)),
+          const SizedBox(width: 10),
+          Text(
+            title,
+            style: const TextStyle(
+              fontSize: 15,
+              color: Color(0xFF000000),
+              decoration: TextDecoration.none,
             ),
           ),
-          ],
-          const SizedBox(height: 20),
-          const Text('关于',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 10),
-          Container(
-            decoration: BoxDecoration(
-              color: const Color(0xFFF7F7F7),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Column(
-              children: const [
-                ListTile(
-                  dense: true,
-                  leading: Icon(Icons.info_outline, size: 20),
-                  title: Text('版本', style: TextStyle(fontSize: 14)),
-                  trailing: Text('1.0.0',
-                      style: TextStyle(fontSize: 13, color: Colors.grey)),
-                ),
-                Divider(height: 1, indent: 16, endIndent: 16),
-                ListTile(
-                  dense: true,
-                  leading: Icon(Icons.phone_iphone, size: 20),
-                  title: Text('数据存储', style: TextStyle(fontSize: 14)),
-                  trailing: Text('仅保存在本机',
-                      style: TextStyle(fontSize: 13, color: Colors.grey)),
-                ),
-                Divider(height: 1, indent: 16, endIndent: 16),
-                ListTile(
-                  dense: true,
-                  leading: Icon(Icons.code, size: 20),
-                  title: Text('开源仓库', style: TextStyle(fontSize: 14)),
-                  trailing: Text('userLGLin/novel-reader',
-                      style: TextStyle(fontSize: 13, color: Colors.grey)),
-                ),
-              ],
+          const Spacer(),
+          Text(
+            value,
+            style: const TextStyle(
+              fontSize: 14,
+              color: Color(0xFF8E8E93),
+              decoration: TextDecoration.none,
             ),
           ),
         ],

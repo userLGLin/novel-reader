@@ -18,7 +18,7 @@ class ReaderApp extends StatelessWidget {
       title: 'Orion',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.brown),
+        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF007AFF)),
         useMaterial3: true,
       ),
       home: const HomePage(),
