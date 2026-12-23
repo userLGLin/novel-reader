@@ -127,6 +127,16 @@ class _NovelsPageState extends State<NovelsPage> {
   Widget build(BuildContext context) {
     return CupertinoPageScaffold(
       backgroundColor: const Color(0xFFF2F2F7),
+      navigationBar: CupertinoNavigationBar(
+        backgroundColor: const Color(0xFFF2F2F7),
+        border: null,
+        trailing: CupertinoButton(
+          padding: EdgeInsets.zero,
+          minimumSize: const Size(36, 36),
+          onPressed: _showAddSheet,
+          child: const Icon(CupertinoIcons.add, size: 26),
+        ),
+      ),
       child: Stack(
         children: [
           ValueListenableBuilder<int>(
@@ -136,15 +146,6 @@ class _NovelsPageState extends State<NovelsPage> {
               return CustomScrollView(
                 controller: _scroll,
                 slivers: [
-                  CupertinoSliverNavigationBar(
-                    largeTitle: const Text('小说'),
-                    trailing: CupertinoButton(
-                      padding: EdgeInsets.zero,
-                      minimumSize: const Size(36, 36),
-                      onPressed: _showAddSheet,
-                      child: const Icon(CupertinoIcons.add, size: 26),
-                    ),
-                  ),
                   SliverToBoxAdapter(
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
@@ -214,7 +215,7 @@ class _NovelsPageState extends State<NovelsPage> {
                   else
                     SliverToBoxAdapter(
                       child: Container(
-                        margin: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                        margin: const EdgeInsets.fromLTRB(16, 0, 16, 104),
                         decoration: BoxDecoration(
                           color: const Color(0xFFFFFFFF),
                           borderRadius: BorderRadius.circular(12),

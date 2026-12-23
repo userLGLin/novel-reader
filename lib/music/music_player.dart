@@ -31,6 +31,8 @@ class MusicPlayerController {
   final ValueNotifier<MusicPlayState> state =
       ValueNotifier(const MusicPlayState());
 
+  AudioPlayer get audio => _player;
+
   bool _inited = false;
 
   Future<void> _init() async {
@@ -128,6 +130,22 @@ class MusicPlayerController {
     if (state.value.index <= 0) return;
     try {
       await _player.seekToPrevious();
+      _player.play().catchError((_) {});
+    } catch (_) {}
+    _sync();
+  }
+
+  Future<void> seek(Duration pos) async {
+    try {
+      await _player.seek(pos);
+    } catch (_) {}
+  }
+
+  /// 直接跳播当前队列的第 index 首
+  Future<void> playAt(int index) async {
+    if (index < 0 || index >= state.value.queue.length) return;
+    try {
+      await _player.seek(Duration.zero, index: index);
       _player.play().catchError((_) {});
     } catch (_) {}
     _sync();

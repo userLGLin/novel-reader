@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart' show Scaffold;
 
+import '../widgets/mini_player.dart';
 import 'music_page.dart';
 import 'novels_page.dart';
 import 'profile_page.dart';
@@ -28,7 +29,17 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFF2F2F7),
-      body: IndexedStack(index: _index, children: _pages),
+      body: Stack(
+        children: [
+          IndexedStack(index: _index, children: _pages),
+          const Positioned(
+            left: 0,
+            right: 0,
+            bottom: 8,
+            child: MiniPlayerBar(),
+          ),
+        ],
+      ),
       bottomNavigationBar: CupertinoTabBar(
         currentIndex: _index,
         onTap: (i) => setState(() => _index = i),

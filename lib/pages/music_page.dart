@@ -57,6 +57,10 @@ class _MusicPageState extends State<MusicPage> {
   Widget build(BuildContext context) {
     return CupertinoPageScaffold(
       backgroundColor: const Color(0xFFF2F2F7),
+      navigationBar: const CupertinoNavigationBar(
+        backgroundColor: Color(0xFFF2F2F7),
+        border: null,
+      ),
       child: Stack(
         children: [
           ValueListenableBuilder<int>(
@@ -65,9 +69,6 @@ class _MusicPageState extends State<MusicPage> {
               final list = _store.musicPlaylist;
               return CustomScrollView(
                 slivers: [
-                  const CupertinoSliverNavigationBar(
-                    largeTitle: Text('音乐'),
-                  ),
                   SliverToBoxAdapter(
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
@@ -188,18 +189,6 @@ class _MusicPageState extends State<MusicPage> {
               );
             },
           ),
-          Positioned(
-            left: 12,
-            right: 12,
-            bottom: 10,
-            child: ValueListenableBuilder<MusicPlayState>(
-              valueListenable: _player.state,
-              builder: (context, st, __) {
-                if (st.track == null) return const SizedBox.shrink();
-                return _miniPlayer(st);
-              },
-            ),
-          ),
         ],
       ),
     );
@@ -295,77 +284,4 @@ class _MusicPageState extends State<MusicPage> {
     );
   }
 
-  Widget _miniPlayer(MusicPlayState st) {
-    final t = st.track!;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: const Color(0xF7FFFFFF),
-        borderRadius: BorderRadius.circular(14),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x26000000),
-            blurRadius: 12,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          _artwork(t.artworkUrl, 40),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  t.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF000000),
-                    decoration: TextDecoration.none,
-                  ),
-                ),
-                const SizedBox(height: 1),
-                Text(
-                  t.artist,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: Color(0xFF8E8E93),
-                    decoration: TextDecoration.none,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          CupertinoButton(
-            padding: EdgeInsets.zero,
-            minimumSize: const Size(40, 40),
-            onPressed: _player.toggle,
-            child: st.loading
-                ? const CupertinoActivityIndicator(radius: 9)
-                : Icon(
-                    st.playing
-                        ? CupertinoIcons.pause_fill
-                        : CupertinoIcons.play_fill,
-                    size: 26,
-                    color: const Color(0xFF000000),
-                  ),
-          ),
-          CupertinoButton(
-            padding: EdgeInsets.zero,
-            minimumSize: const Size(40, 40),
-            onPressed: _player.next,
-            child: const Icon(CupertinoIcons.forward_end,
-                size: 22, color: Color(0xFF000000)),
-          ),
-        ],
-      ),
-    );
-  }
 }

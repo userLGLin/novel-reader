@@ -244,12 +244,15 @@ class _ProfilePageState extends State<ProfilePage> {
     final theme = readerThemes[_store.themeIndex];
     return CupertinoPageScaffold(
       backgroundColor: const Color(0xFFF2F2F7),
+      navigationBar: const CupertinoNavigationBar(
+        backgroundColor: Color(0xFFF2F2F7),
+        border: null,
+      ),
       child: CustomScrollView(
         slivers: [
-          const CupertinoSliverNavigationBar(largeTitle: Text('我的')),
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 110),
               child: Column(
                 children: [
                   _card(
