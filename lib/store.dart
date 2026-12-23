@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'models.dart';
+import 'music/music_models.dart';
 import 'source/registry.dart';
 import 'source/source_base.dart';
 
@@ -20,6 +21,10 @@ class Store {
 
   /// 数据版本号：书籍增删或进度变化时自增，各页据此刷新
   final ValueNotifier<int> revision = ValueNotifier<int>(0);
+
+  /// 歌单（音乐模块）
+  final List<MusicTrack> musicPlaylist = [];
+  final ValueNotifier<int> musicRevision = ValueNotifier<int>(0);
 
   /// 最近打开书籍的正文本缓存（最多 2 本），重开秒进
   final Map<String, String> _textCache = {};
@@ -65,8 +70,38 @@ class Store {
         books.addAll(list);
       } catch (_) {}
     }
+    final rawMusic = _prefs.getString('musicPlaylist');
+    if (rawMusic != null) {
+      try {
+        final list = (jsonDecode(rawMusic) as List)
+            .map((e) => MusicTrack.fromJson(e as Map<String, dynamic>))
+            .toList();
+        musicPlaylist.addAll(list);
+      } catch (_) {}
+    }
     _sort();
     _resumeAll();
+  }
+
+  Future<void> _saveMusic() async {
+    await _prefs.setString(
+        'musicPlaylist', jsonEncode(musicPlaylist.map((t) => t.toJson()).toList()));
+    musicRevision.value++;
+  }
+
+  bool inPlaylist(String id) => musicPlaylist.any((t) => t.id == id);
+
+  /// 加歌单（按 id 去重）。返回是否新增
+  Future<bool> addToPlaylist(MusicTrack track) async {
+    if (inPlaylist(track.id)) return false;
+    musicPlaylist.add(track);
+    await _saveMusic();
+    return true;
+  }
+
+  Future<void> removeFromPlaylist(String id) async {
+    musicPlaylist.removeWhere((t) => t.id == id);
+    await _saveMusic();
   }
 
   /// 启动时恢复未完成的书源后台下载
