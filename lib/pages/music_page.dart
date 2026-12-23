@@ -255,7 +255,7 @@ class _MusicPageState extends State<MusicPage> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    t.artist,
+                    '${t.artist} · ${t.sourceLabel}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(

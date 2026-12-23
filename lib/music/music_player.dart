@@ -4,6 +4,7 @@ import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 
+import 'music_api.dart';
 import 'music_models.dart';
 
 class MusicPlayState {
@@ -34,6 +35,7 @@ class MusicPlayerController {
   AudioPlayer get audio => _player;
 
   bool _inited = false;
+  int _playSession = 0;
 
   Future<void> _init() async {
     if (_inited) return;
@@ -84,21 +86,77 @@ class MusicPlayerController {
     if (tracks.isEmpty) return;
     await _init();
     final start = index.clamp(0, tracks.length - 1);
+    final sid = ++_playSession;
     state.value = MusicPlayState(
         queue: List.of(tracks), index: start, playing: false, loading: true);
-    try {
-      final src = ConcatenatingAudioSource(children: [
-        for (final tr in tracks)
-          AudioSource.uri(Uri.parse(tr.previewUrl), tag: tr.id),
-      ]);
-      await _player.setAudioSource(src,
-          initialIndex: start, initialPosition: Duration.zero);
-      _player.play().catchError((_) {});
-    } catch (_) {
+    // 解析真实播放地址（酷我需要实时换取直链，其余音源直接可用）
+    final urls = await _resolveAll(tracks);
+    if (sid != _playSession) return;
+    final playable = <MusicTrack>[];
+    final resolved = <String>[];
+    final map = <int, int>{};
+    for (var i = 0; i < tracks.length; i++) {
+      final u = urls[i];
+      if (u == null) continue;
+      map[i] = playable.length;
+      playable.add(tracks[i]);
+      resolved.add(u);
+    }
+    if (playable.isEmpty) {
       state.value = MusicPlayState(
           queue: List.of(tracks), index: start, playing: false, loading: false);
+      return;
+    }
+    int newStart;
+    final mapped = map[start];
+    if (mapped != null) {
+      newStart = mapped;
+    } else {
+      // 选中的那首解析失败：优先顺延到后面最近的可播曲目，否则回退到前面的
+      final after = map.keys.where((k) => k > start).toList()..sort();
+      final before = map.keys.where((k) => k < start).toList()..sort();
+      newStart = after.isNotEmpty ? map[after.first]! : map[before.last]!;
+    }
+    state.value = MusicPlayState(
+        queue: playable, index: newStart, playing: false, loading: true);
+    try {
+      final src = ConcatenatingAudioSource(children: [
+        for (var i = 0; i < playable.length; i++)
+          AudioSource.uri(Uri.parse(resolved[i]), tag: playable[i].id),
+      ]);
+      await _player.setAudioSource(src,
+          initialIndex: newStart, initialPosition: Duration.zero);
+      if (sid != _playSession) return;
+      _player.play().catchError((_) {});
+    } catch (_) {
+      if (sid != _playSession) return;
+      state.value = MusicPlayState(
+          queue: playable, index: newStart, playing: false, loading: false);
     }
     _sync();
+  }
+
+  /// 并发解析播放地址（最多 8 个并发），失败的返回 null
+  static Future<List<String?>> _resolveAll(List<MusicTrack> tracks) async {
+    final out = List<String?>.filled(tracks.length, null);
+    var next = 0;
+    Future<void> worker() async {
+      while (true) {
+        final i = next;
+        if (i >= tracks.length) return;
+        next++;
+        try {
+          out[i] = await MusicApi.resolvePlayUrl(tracks[i]);
+        } catch (_) {
+          out[i] = null;
+        }
+      }
+    }
+
+    await Future.wait([
+      for (var k = 0; k < 8 && k < tracks.length; k++) worker(),
+    ]);
+    return out;
   }
 
   Future<void> toggle() async {

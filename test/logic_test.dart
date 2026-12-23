@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:fast_gbk/fast_gbk.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:novel_reader/models.dart';
+import 'package:novel_reader/music/music_api.dart';
+import 'package:novel_reader/music/music_models.dart';
 import 'package:novel_reader/pagination.dart';
 import 'package:novel_reader/tts/tts_controller.dart';
 
@@ -193,6 +195,60 @@ void main() {
       expect(segs.length, 2);
       expect(segs[0].text, '甲说好。');
       expect(segs[1].text, '乙说好。');
+    });
+  });
+
+  group('MusicApi', () {
+    test('解析酷我 abslist（含嵌套结构与 HTML 实体）', () {
+      const body =
+          "{'HIT':'1','abslist':[{'DC_TARGETID':'474678847','ARTIST':'周杰伦','ALBUM':'','DURATION':'210','NAME':'花海','SONGNAME':'花海&nbsp;(DJ&nbsp;阿若版)','MUSICRID':'MUSIC_474678847','ONLINE':'1','SUBLIST':[],'audiobookpayinfo':{'download':'0','play':'0'}},{'DC_TARGETID':'1','ARTIST':'A &amp; B','DURATION':'30','NAME':'Don\\'t cry','ONLINE':'0'}],'TOTAL':'2'}";
+      final items = MusicApi.parseKuwoAbslist(body);
+      expect(items.length, 2);
+      expect(items[0]['dc_targetid'], '474678847');
+      expect(items[0]['songname'], '花海&nbsp;(DJ&nbsp;阿若版)');
+      expect(items[0]['duration'], '210');
+      expect(items[1]['online'], '0');
+      expect(decodeHtmlEntities(items[1]['name'] ?? ''), "Don't cry");
+      expect(decodeHtmlEntities('花海&nbsp;(DJ&nbsp;阿若版)'), '花海 (DJ 阿若版)');
+      expect(decodeHtmlEntities('A &amp; B'), 'A & B');
+    });
+
+    test('无法解析的文本返回空列表', () {
+      expect(MusicApi.parseKuwoAbslist('<html>hello</html>'), isEmpty);
+      expect(MusicApi.parseKuwoAbslist("{'abslist':[]}"), isEmpty);
+    });
+
+    test('MusicTrack JSON 兼容旧歌单数据', () {
+      final old = MusicTrack.fromJson({
+        'id': 'x',
+        'title': 't',
+        'artist': 'a',
+        'artworkUrl': '',
+        'previewUrl': 'https://example.com/a.m4a',
+        'durationMs': 1000,
+      });
+      expect(old.source, '');
+      expect(old.needsResolve, isFalse);
+      expect(old.previewUrl, 'https://example.com/a.m4a');
+      expect(old.sourceLabel, '试听');
+    });
+
+    test('MusicTrack 带音源信息往返 JSON，酷我标记为需解析', () {
+      const t = MusicTrack(
+        id: 'kuwo:474678847',
+        title: '花海',
+        artist: '周杰伦',
+        artworkUrl: '',
+        previewUrl: '',
+        durationMs: 210000,
+        source: 'kuwo',
+        sourceId: '474678847',
+      );
+      final back = MusicTrack.fromJson(t.toJson());
+      expect(back.source, 'kuwo');
+      expect(back.sourceId, '474678847');
+      expect(back.needsResolve, isTrue);
+      expect(back.sourceLabel, '酷我');
     });
   });
 }

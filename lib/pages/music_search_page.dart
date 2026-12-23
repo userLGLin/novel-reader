@@ -6,7 +6,7 @@ import '../music/music_models.dart';
 import '../music/music_player.dart';
 import '../store.dart';
 
-/// 音乐搜索页（iTunes Search API，30 秒试听）
+/// 音乐搜索页（多音源聚合：酷我 / 网易云 / Audius / iTunes 试听）
 class MusicSearchPage extends StatefulWidget {
   const MusicSearchPage({super.key});
 
@@ -103,12 +103,12 @@ class _MusicSearchPageState extends State<MusicSearchPage> {
           children: [
             CupertinoSearchTextField(
               controller: _kw,
-              placeholder: '搜索歌曲或歌手（iTunes 试听）',
+              placeholder: '搜索歌曲或歌手',
               onSubmitted: _search,
             ),
             const SizedBox(height: 6),
             const Text(
-              '免费试听 30 秒 · 音源来自 iTunes 官方目录',
+              '酷我 / 网易云 / Audius 完整曲目 · iTunes 30 秒试听兜底',
               style: TextStyle(
                 fontSize: 11,
                 color: Color(0xFF8E8E93),
@@ -182,18 +182,24 @@ class _MusicSearchPageState extends State<MusicSearchPage> {
                   child: ColoredBox(color: Color(0xFFE5E5EA)),
                 ),
               ),
-            _resultRow(results[i], i),
+            _resultRow(results[i]),
           ],
         ],
       ),
     );
   }
 
-  Widget _resultRow(MusicTrack t, int index) {
+  Widget _resultRow(MusicTrack t) {
     final added = _store.inPlaylist(t.id);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () => _player.playQueue(List.of(_results!), index),
+      onTap: () {
+        // 点某首时把同音源的结果作为播放队列，避免把其他源的重复歌一起塞进队列
+        final all = _results ?? const <MusicTrack>[];
+        final same = all.where((x) => x.source == t.source).toList();
+        final i = same.indexWhere((x) => x.id == t.id);
+        _player.playQueue(same, i < 0 ? 0 : i);
+      },
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         child: Row(
@@ -216,15 +222,39 @@ class _MusicSearchPageState extends State<MusicSearchPage> {
                     ),
                   ),
                   const SizedBox(height: 2),
-                  Text(
-                    '${t.artist}  ·  ${_fmtDuration(t.durationMs)}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFF8E8E93),
-                      decoration: TextDecoration.none,
-                    ),
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 4, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE5E5EA),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          t.sourceLabel,
+                          style: const TextStyle(
+                            fontSize: 10,
+                            height: 1.2,
+                            color: Color(0xFF636366),
+                            decoration: TextDecoration.none,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Expanded(
+                        child: Text(
+                          '${t.artist}  ·  ${_fmtDuration(t.durationMs)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFF8E8E93),
+                            decoration: TextDecoration.none,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
