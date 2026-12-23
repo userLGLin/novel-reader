@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>小说阅读器</string>
+	<string>Orion</string>
 	<key>CFBundleLocalizations</key>
 	<array>
 		<string>zh_CN</string>
